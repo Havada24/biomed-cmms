@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Activity, AlertTriangle, BellRing, Clock, Euro, Package, ShieldCheck, Wrench } from "lucide-react";
-import type { Dashboard } from "@biomed/shared";
+import { Activity, AlertTriangle, BellRing, Clock, Euro, ListTodo, Package, ShieldCheck, Wrench } from "lucide-react";
+import type { Alerts, Dashboard } from "@biomed/shared";
 import { apiGet } from "../api";
-import { Card, fmtMoney, humanize } from "../components/ui";
+import { Card, fmtMoney, fmtDate, humanize } from "../components/ui";
 
 function Stat({ icon: Icon, label, value, sub, tint }: { icon: typeof Package; label: string; value: string | number; sub?: string; tint: string }) {
   return (
@@ -22,8 +22,38 @@ function Stat({ icon: Icon, label, value, sub, tint }: { icon: typeof Package; l
   );
 }
 
+function AlertList({ title, items, to, tone }: { title: string; items: Array<{ id: number; name: string; date: string | null }>; to: string; tone: "rose" | "amber" | "indigo" }) {
+  const tones = {
+    rose: "text-rose-700 bg-rose-50 border-rose-200",
+    amber: "text-amber-700 bg-amber-50 border-amber-200",
+    indigo: "text-indigo-700 bg-indigo-50 border-indigo-200",
+  };
+  return (
+    <div>
+      <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <ListTodo size={14} /> {title} ({items.length})
+      </p>
+      {items.length === 0 ? (
+        <p className="text-xs text-slate-400">Nada pendiente.</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {items.slice(0, 5).map((it) => (
+            <li key={it.id} className={`truncate rounded-lg border px-2.5 py-1.5 text-xs ${tones[tone]}`} title={`${it.name} · ${it.date ?? ""}`}>
+              <span className="block truncate">{it.name}</span>
+              <span className="opacity-70">{fmtDate(it.date)}</span>
+            </li>
+          ))}
+          {items.length > 5 && <li className="text-xs text-slate-400">+{items.length - 5} más…</li>}
+        </ul>
+      )}
+      <Link to={to} className="mt-2 inline-block text-xs font-medium text-blue-600 hover:underline">Ver todo →</Link>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: () => apiGet<Dashboard>("/api/dashboard") });
+  const { data: alerts } = useQuery({ queryKey: ["alerts"], queryFn: () => apiGet<Alerts>("/api/alerts") });
 
   if (isLoading || !data) {
     return <div className="text-sm text-slate-400">Cargando indicadores…</div>;
@@ -45,6 +75,17 @@ export default function Dashboard() {
         <Stat icon={ShieldCheck} label="Cumplimiento PM" value={`${d.pm.cumplimiento}%`} sub={`${d.pm.vencido} vencidos`} tint="bg-emerald-50 text-emerald-600" />
         <Stat icon={BellRing} label="Avisos abiertos" value={d.requests.abiertos} sub="pendientes de atender" tint="bg-rose-50 text-rose-600" />
       </div>
+
+      {/* Panel de hoy: cola de trabajo priorizada */}
+      {alerts && (alerts.counts.pmVencidos + alerts.counts.calVencidos + alerts.counts.avisosAbiertos + alerts.counts.pmProximos + alerts.counts.calProximos) > 0 && (
+        <Card title="📌 Panel de hoy — pendientes">
+          <div className="grid gap-6 lg:grid-cols-3">
+            <AlertList title="PM vencidos" items={alerts.pmVencidos} to="/pm" tone="rose" />
+            <AlertList title="Calibraciones (ve/7/30 días)" items={[...alerts.calVencidos, ...alerts.calProximos]} to="/calibracion" tone="amber" />
+            <AlertList title="Avisos abiertos" items={alerts.avisosAbiertos} to="/avisos" tone="indigo" />
+          </div>
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="KPIs de mantenimiento">

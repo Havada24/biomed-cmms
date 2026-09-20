@@ -5,6 +5,7 @@ import { db, now } from "../db/client.ts";
 import { equipment, serviceRequests, workOrders } from "../db/schema.ts";
 import { serviceRequestInputSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
+import { notifyRecipients } from "../lib/mailer.ts";
 
 export async function requestRoutes(app: FastifyInstance) {
   // Listado de avisos (todas las roles autenticados)
@@ -29,6 +30,12 @@ export async function requestRoutes(app: FastifyInstance) {
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
     const row = db.insert(serviceRequests).values({ ...body.data, status: "abierto", createdAt: now() }).returning().get();
+    await notifyRecipients(
+      "aviso",
+      `Nuevo aviso de avería: ${eqRow.name}`,
+      `Equipo: ${eqRow.name} (${eqRow.brand} ${eqRow.model} · ${eqRow.department})\n\n${row.description}\n\nNotificado por: ${row.reportedBy}`,
+      ["tecnico", "admin"]
+    );
     return reply.code(201).send(row);
   });
 
@@ -39,6 +46,12 @@ export async function requestRoutes(app: FastifyInstance) {
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(404).send({ error: "Equipo no encontrado" });
     const row = db.insert(serviceRequests).values({ ...body.data, status: "abierto", createdAt: now() }).returning().get();
+    await notifyRecipients(
+      "aviso",
+      `Nuevo aviso de avería (QR): ${eqRow.name}`,
+      `Equipo: ${eqRow.name} (${eqRow.brand} ${eqRow.model} · ${eqRow.department})\n\n${row.description}\n\nNotificado por: ${row.reportedBy}`,
+      ["tecnico", "admin"]
+    );
     return reply.code(201).send({ id: row.id, ok: true, message: "Aviso registrado" });
   });
 

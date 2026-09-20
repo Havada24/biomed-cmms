@@ -24,3 +24,6 @@ npm-debug.log*
 # Sistema
 .DS_Store
 Thumbs.db
+# Lock de SQLite WAL
+*.db-wal
+*.db-shm

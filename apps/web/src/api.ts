@@ -48,3 +48,24 @@ export const apiPut = <T,>(path: string, body?: unknown) =>
 export const apiPatch = <T,>(path: string, body?: unknown) =>
   api<T>(path, { method: "PATCH", body: JSON.stringify(body ?? {}) });
 export const apiDelete = <T,>(path: string) => api<T>(path, { method: "DELETE" });
+
+/** Subida multipart (adjuntos): no fija Content-Type, el navegador añade el boundary. */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  const token = getToken();
+  const res = await fetch(path, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  if (!res.ok) {
+    let msg = `Error ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body?.error) msg = body.error;
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(res.status, msg);
+  }
+  return res.json() as Promise<T>;
+}

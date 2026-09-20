@@ -1,6 +1,10 @@
 import Fastify from "fastify";
+import fs from "node:fs";
+import path from "node:path";
 import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
+import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
 
 import { authRoutes } from "./routes/auth.ts";
 import { equipmentRoutes } from "./routes/equipment.ts";
@@ -10,6 +14,11 @@ import { requestRoutes } from "./routes/requests.ts";
 import { testRoutes } from "./routes/tests.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { calibrationRoutes } from "./routes/calibration.ts";
+import { alertRoutes } from "./routes/alerts.ts";
+import { userRoutes } from "./routes/users.ts";
+import { settingsRoutes } from "./routes/settings.ts";
+import { attachmentRoutes, uploadsDir } from "./routes/attachments.ts";
+import { reportRoutes } from "./routes/reports.ts";
 
 const app = Fastify({ logger: true });
 
@@ -19,6 +28,9 @@ const JWT_SECRET = process.env.JWT_SECRET ?? "dev-secret-change-me-in-production
 
 await app.register(cors, { origin: true });
 await app.register(jwt, { secret: JWT_SECRET });
+await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+fs.mkdirSync(uploadsDir, { recursive: true });
+await app.register(fastifyStatic, { root: uploadsDir, prefix: "/uploads/" });
 
 await app.register(authRoutes);
 await app.register(equipmentRoutes);
@@ -28,6 +40,11 @@ await app.register(requestRoutes);
 await app.register(testRoutes);
 await app.register(dashboardRoutes);
 await app.register(calibrationRoutes);
+await app.register(alertRoutes);
+await app.register(userRoutes);
+await app.register(settingsRoutes);
+await app.register(attachmentRoutes);
+await app.register(reportRoutes);
 
 app.get("/api/health", async () => ({ status: "ok", time: new Date().toISOString() }));
 

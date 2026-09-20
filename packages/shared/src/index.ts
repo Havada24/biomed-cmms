@@ -275,6 +275,112 @@ export const equipmentReportSchema = z.object({
 });
 export type EquipmentReport = z.infer<typeof equipmentReportSchema>;
 
+// ── Alertas y panel de hoy ────────────────────────────────────────
+export const alertItemSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  date: z.string().nullable(),
+});
+export type AlertItem = z.infer<typeof alertItemSchema>;
+
+export const alertsSchema = z.object({
+  pmVencidos: z.array(alertItemSchema),
+  pmProximos: z.array(alertItemSchema),
+  calVencidos: z.array(alertItemSchema),
+  calProximos: z.array(alertItemSchema),
+  avisosAbiertos: z.array(alertItemSchema),
+  otAbiertas: z.array(alertItemSchema),
+  counts: z.object({
+    pmVencidos: z.number().int(),
+    pmProximos: z.number().int(),
+    calVencidos: z.number().int(),
+    calProximos: z.number().int(),
+    avisosAbiertos: z.number().int(),
+    otAbiertas: z.number().int(),
+  }),
+});
+export type Alerts = z.infer<typeof alertsSchema>;
+
+// ── Adjuntos (fotos y escaneos) ───────────────────────────────────
+export const ATTACHMENT_ENTITY_TYPES = ["equipment", "work_order"] as const;
+export type AttachmentEntityType = (typeof ATTACHMENT_ENTITY_TYPES)[number];
+
+export const attachmentSchema = z.object({
+  id: z.number().int(),
+  entityType: z.enum(ATTACHMENT_ENTITY_TYPES),
+  entityId: z.number().int(),
+  filename: z.string(),
+  url: z.string(),
+  mime: z.string(),
+  size: z.number().int(),
+  uploadedBy: z.string(),
+  createdAt: z.string(),
+});
+export type Attachment = z.infer<typeof attachmentSchema>;
+
+// ── Notificaciones por email ──────────────────────────────────────
+export const NOTIFICATION_STATUS = ["pendiente", "enviado", "error"] as const;
+export type NotificationStatus = (typeof NOTIFICATION_STATUS)[number];
+
+export const notificationSchema = z.object({
+  id: z.number().int(),
+  type: z.string(),
+  title: z.string(),
+  message: z.string().nullable(),
+  recipient: z.string(),
+  status: z.enum(NOTIFICATION_STATUS),
+  createdAt: z.string(),
+  sentAt: z.string().nullable(),
+});
+export type Notification = z.infer<typeof notificationSchema>;
+
+export const smtpSettingsSchema = z.object({
+  host: z.string(),
+  port: z.coerce.number().int().min(1).max(65535),
+  user: z.string(),
+  pass: z.string(),
+  from: z.string().email(),
+  secure: z.boolean(),
+});
+export type SmtpSettings = z.infer<typeof smtpSettingsSchema>;
+export const defaultSmtpSettings: SmtpSettings = { host: "", port: 587, user: "", pass: "", from: "", secure: false };
+
+// ── Informes con gráficas ─────────────────────────────────────────
+export const reportMonthPoint = z.object({
+  key: z.string(),
+  label: z.string(),
+  completadas: z.number().int(),
+  coste: z.number(),
+  horas: z.number(),
+});
+export type ReportMonthPoint = z.infer<typeof reportMonthPoint>;
+
+export const reportServiceRow = z.object({
+  service: z.string(),
+  ots: z.number().int(),
+  coste: z.number(),
+  averias: z.number().int(),
+});
+export type ReportServiceRow = z.infer<typeof reportServiceRow>;
+
+export const reportsSchema = z.object({
+  byMonth: z.array(reportMonthPoint),
+  byService: z.array(reportServiceRow),
+  cumplimientoPm: z.object({
+    alDia: z.number().int(),
+    proximo: z.number().int(),
+    vencido: z.number().int(),
+    pct: z.number(),
+  }),
+  totals: z.object({
+    ots: z.number().int(),
+    completadas: z.number().int(),
+    coste: z.number(),
+    horas: z.number(),
+  }),
+});
+export type Reports = z.infer<typeof reportsSchema>;
+
 // ── Dashboard ─────────────────────────────────────────────────────
 export const dashboardSchema = z.object({
   equipment: z.object({

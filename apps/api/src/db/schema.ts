@@ -137,3 +137,31 @@ export const calibrationEvents = sqliteTable("calibration_events", {
   notes: text("notes"),
   operator: text("operator").notNull(),
 });
+
+export const attachments = sqliteTable("attachments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  entityType: text("entity_type", { enum: ["equipment", "work_order"] }).notNull(),
+  entityId: integer("entity_id").notNull(),
+  filename: text("filename").notNull(),
+  storedName: text("stored_name").notNull(),
+  mime: text("mime").notNull(),
+  size: integer("size").notNull(),
+  uploadedBy: text("uploaded_by").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const notifications = sqliteTable("notifications", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  message: text("message"),
+  recipient: text("recipient").notNull(),
+  status: text("status", { enum: ["pendiente", "enviado", "error"] }).notNull().default("pendiente"),
+  createdAt: text("created_at").notNull(),
+  sentAt: text("sent_at"),
+});
+
+export const appSettings = sqliteTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});

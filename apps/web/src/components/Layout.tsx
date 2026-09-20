@@ -1,7 +1,8 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { Activity, Bell, ClipboardList, Gauge, HeartPulse, LayoutDashboard, LogOut, Package, ShieldCheck, TestTubes } from "lucide-react";
+import { BarChart3, Bell, ClipboardList, Gauge, HeartPulse, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldCheck, TestTubes, Users } from "lucide-react";
 import { useAuth } from "../auth";
 import { humanize, Badge } from "./ui";
+import AlertStrip from "./AlertStrip";
 
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -11,10 +12,17 @@ const nav = [
   { to: "/avisos", label: "Avisos de avería", icon: Bell },
   { to: "/verificaciones", label: "Verificaciones IEC 62353", icon: TestTubes },
   { to: "/calibracion", label: "Calibración 17025", icon: Gauge },
+  { to: "/informes", label: "Informes", icon: BarChart3 },
+];
+
+const adminNav = [
+  { to: "/usuarios", label: "Usuarios", icon: Users },
+  { to: "/configuracion", label: "Configuración", icon: SettingsIcon },
 ];
 
 export default function Layout() {
-  const { user, logout } = useAuth();
+  const { user, logout, hasRole } = useAuth();
+  const showAdmin = hasRole("admin");
   return (
     <div className="flex min-h-screen">
       <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-300">
@@ -41,6 +49,25 @@ export default function Layout() {
               {label}
             </NavLink>
           ))}
+          {showAdmin && (
+            <>
+              <p className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Administración</p>
+              {adminNav.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                      isActive ? "bg-slate-700 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                    }`
+                  }
+                >
+                  <Icon size={17} />
+                  {label}
+                </NavLink>
+              ))}
+            </>
+          )}
         </nav>
         <div className="border-t border-slate-800 p-4">
           <div className="mb-3 flex items-center gap-3">
@@ -58,6 +85,7 @@ export default function Layout() {
         </div>
       </aside>
       <main className="flex-1 overflow-x-hidden">
+        <AlertStrip />
         <div className="mx-auto max-w-7xl px-8 py-8">
           <Outlet />
         </div>

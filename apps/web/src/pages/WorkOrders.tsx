@@ -1,19 +1,21 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Plus, Download } from "lucide-react";
+import { Paperclip, Plus, Download } from "lucide-react";
 import type { Equipment, WorkOrder } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, humanize, inputCls, Modal, PageHeader } from "../components/ui";
 import { WORK_ORDER_STATUS } from "@biomed/shared";
 import { downloadCsv } from "../utils/csv";
+import Attachments from "../components/Attachments";
 
 export default function WorkOrders() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
   const [filter, setFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [attachesFor, setAttachesFor] = useState<number | null>(null);
   const canEdit = hasRole("admin", "tecnico");
 
   const { data: wos, isLoading } = useQuery({
@@ -98,13 +100,22 @@ export default function WorkOrders() {
                 </div>
                 {canEdit && !["completada", "cancelada"].includes(wo.status) && (
                   <div className="flex shrink-0 flex-col gap-1.5">
-                    <select
-                      className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
-                      value={wo.status}
-                      onChange={(e) => patch.mutate({ id: wo.id, body: { status: e.target.value as WorkOrder["status"] } })}
-                    >
-                      {WORK_ORDER_STATUS.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
-                    </select>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => setAttachesFor(wo.id)}
+                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-500 transition hover:bg-slate-50 hover:text-blue-600"
+                        title="Adjuntos de la OT"
+                      >
+                        <Paperclip size={13} />
+                      </button>
+                      <select
+                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                        value={wo.status}
+                        onChange={(e) => patch.mutate({ id: wo.id, body: { status: e.target.value as WorkOrder["status"] } })}
+                      >
+                        {WORK_ORDER_STATUS.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
+                      </select>
+                    </div>
                     {wo.status === "en_curso" && (
                       <button className="text-left text-xs text-blue-600 hover:underline" onClick={() => {
                         const resolution = prompt("Resolución de la OT:");
@@ -124,6 +135,10 @@ export default function WorkOrders() {
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nueva orden de trabajo">
         <CreateForm equipment={equipment ?? []} onDone={(body) => create.mutate(body)} />
+      </Modal>
+
+      <Modal open={attachesFor != null} onClose={() => setAttachesFor(null)} title={`Adjuntos de la OT #${attachesFor ?? ""}`}>
+        {attachesFor != null && <Attachments entityType="work_order" entityId={attachesFor} />}
       </Modal>
     </div>
   );

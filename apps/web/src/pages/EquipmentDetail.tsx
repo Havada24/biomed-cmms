@@ -8,6 +8,7 @@ import { apiDelete, apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, humanize, inputCls, Modal, PageHeader } from "../components/ui";
 import EquipmentForm from "../components/EquipmentForm";
+import Attachments from "../components/Attachments";
 
 interface History {
   equipment: Equipment;
@@ -181,6 +182,12 @@ export default function EquipmentDetail() {
                 </Link>
                 <Link to={`/avisos?equipo=${e.id}`}><Button variant="secondary" className="w-full justify-center">Ver avisos del equipo</Button></Link>
               </div>
+            </Card>
+          )}
+
+          {canEdit && (
+            <Card title="Adjuntos">
+              <Attachments entityType="equipment" entityId={e.id} />
             </Card>
           )}
         </div>

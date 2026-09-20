@@ -1,0 +1,152 @@
+import { useQuery } from "@tanstack/react-query";
+import { BarChart3, CheckCircle2, Clock, Euro, Printer, Wrench } from "lucide-react";
+import type { Reports } from "@biomed/shared";
+import { apiGet } from "../api";
+import { Badge, Card, fmtMoney, PageHeader } from "../components/ui";
+
+function BarChart({ points, value, label }: { points: Array<{ label: string; completadas: number; coste: number; horas: number }>; value: keyof { completadas: number; coste: number; horas: number }; label: string }) {
+  const max = Math.max(1, ...points.map((p) => Number(p[value])));
+  const isEuro = value === "coste";
+  return (
+    <div>
+      <div className="flex h-40 items-end gap-2">
+        {points.map((p) => (
+          <div key={p.label} className="flex flex-1 flex-col items-center gap-1">
+            <span className="text-[11px] font-semibold text-slate-600">{isEuro ? Math.round(Number(p[value])).toLocaleString("es-ES") : Number(p[value])}</span>
+            <div
+              className={`w-full rounded-t-lg transition-all ${isEuro ? "bg-emerald-400" : "bg-blue-500"}`}
+              style={{ height: `${Math.max(2, (Number(p[value]) / max) * 100)}%` }}
+            />
+            <span className="text-[10px] uppercase text-slate-400">{p.label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[11px] text-slate-400">{label}</p>
+    </div>
+  );
+}
+
+function HorizontalBars({ rows }: { rows: Array<{ service: string; ots: number; coste: number; averias: number }> }) {
+  const max = Math.max(1, ...rows.map((r) => r.ots));
+  return (
+    <div className="space-y-3">
+      {rows.length === 0 && <p className="text-sm text-slate-400">Sin datos de servicios.</p>}
+      {rows.map((r) => (
+        <div key={r.service}>
+          <div className="mb-1 flex items-center justify-between text-xs">
+            <span className="font-medium text-slate-600">{r.service}</span>
+            <span className="text-slate-400">{r.ots} OT · {fmtMoney(r.coste)} · {r.averias} averías</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-indigo-500" style={{ width: `${(r.ots / max) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function Reports() {
+  const { data, isLoading } = useQuery({ queryKey: ["reports"], queryFn: () => apiGet<Reports>("/api/reports") });
+
+  if (isLoading || !data) return <p className="text-sm text-slate-400">Calculando indicadores…</p>;
+
+  const { byMonth, byService, cumplimientoPm, totals } = data;
+
+  return (
+    <div id="print-area">
+      <PageHeader
+        title="Informes"
+        subtitle="Indicadores de mantenimiento y cumplimiento del plan. Al acabar, usa el botón para imprimir/PDF."
+        actions={<button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"><Printer size={15} /> Imprimir / PDF</button>}
+      />
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-600"><Wrench size={19} /></div>
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">OTs totales</p>
+              <p className="text-2xl font-bold text-slate-800">{totals.ots}</p>
+              <p className="text-xs text-slate-500">{totals.completadas} completadas</p>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><Euro size={19} /></div>
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Coste acumulado</p>
+              <p className="text-2xl font-bold text-slate-800">{fmtMoney(totals.coste)}</p>
+              <p className="text-xs text-slate-500">{totals.horas.toFixed(1)} h de trabajo</p>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-amber-50 text-amber-600"><CheckCircle2 size={19} /></div>
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Cumplimiento PM</p>
+              <p className="text-2xl font-bold text-slate-800">{cumplimientoPm.pct}%</p>
+              <p className="text-xs text-slate-500">al día + próximos 7 días</p>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-600"><Clock size={19} /></div>
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Planes PM</p>
+              <p className="text-2xl font-bold text-slate-800">{cumplimientoPm.alDia + cumplimientoPm.proximo + cumplimientoPm.vencido}</p>
+              <p className="text-xs text-slate-500">{cumplimientoPm.vencido} vencidos</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card title="Órdenes completadas por mes">
+          <BarChart points={byMonth} value="completadas" label="OTs cerradas en los últimos 6 meses." />
+        </Card>
+        <Card title="Coste por mes (€)">
+          <BarChart points={byMonth} value="coste" label="Suma del coste de las OTs cerradas, por mes." />
+        </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card title="Actividad por servicio">
+          <HorizontalBars rows={byService} />
+        </Card>
+        <Card title="Cumplimiento del plan de mantenimiento">
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Row name="Planes al día" count={cumplimientoPm.alDia} color="bg-emerald-500" pct={(cumplimientoPm.alDia / Math.max(1, cumplimientoPm.alDia + cumplimientoPm.proximo + cumplimientoPm.vencido)) * 100} />
+              <Row name="Próximos (7 días)" count={cumplimientoPm.proximo} color="bg-amber-500" pct={(cumplimientoPm.proximo / Math.max(1, cumplimientoPm.alDia + cumplimientoPm.proximo + cumplimientoPm.vencido)) * 100} />
+              <Row name="Vencidos" count={cumplimientoPm.vencido} color="bg-rose-500" pct={(cumplimientoPm.vencido / Math.max(1, cumplimientoPm.alDia + cumplimientoPm.proximo + cumplimientoPm.vencido)) * 100} />
+            </div>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              Indicador equivalente para auditoría ISO 9001 / plan anual RD 1616/2009.
+              {cumplimientoPm.pct >= 90 && <Badge status="operativo">Excelente</Badge>}
+              {cumplimientoPm.pct >= 75 && cumplimientoPm.pct < 90 && <Badge status="proximo">Aceptable</Badge>}
+              {cumplimientoPm.pct < 75 && <Badge status="vencido">Revisar plan</Badge>}
+            </div>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function Row({ name, count, color, pct }: { name: string; count: number; color: string; pct: number }) {
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs">
+        <span className="font-medium text-slate-600">{name}</span>
+        <span className="text-slate-400">{count}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+        <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}

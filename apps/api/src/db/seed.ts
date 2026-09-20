@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { db, now, addDays } from "./client.ts";
-import { users, equipment, workOrders, serviceRequests, pmSchedules, testResults, calibrationInstruments, calibrationEvents } from "./schema.ts";
+import { users, equipment, workOrders, serviceRequests, pmSchedules, testResults, calibrationInstruments, calibrationEvents, notifications, appSettings } from "./schema.ts";
 import { sql } from "drizzle-orm";
 
 async function seed() {
@@ -98,6 +98,33 @@ async function seed() {
   ]).run();
 
   console.log(`🔬 ${calInsts.length} instrumentos de calibración sembrados`);
+
+  // Notificaciones de ejemplo (sin SMTP configurado → quedan pendientes)
+  db.insert(notifications).values([
+    {
+      type: "aviso",
+      title: `Nuevo aviso de avería: ${eqs[5].name}`,
+      message: `Equipo: ${eqs[5].name} (${eqs[5].brand} ${eqs[5].model})\n\nAlarma de calibración en pantalla.\n\nNotificado por: Quirófano 1`,
+      recipient: tec.email,
+      status: "pendiente",
+      createdAt: addDays(t, -3),
+      sentAt: null,
+    },
+    {
+      type: "sistema",
+      title: "Bienvenida a Biomed CMMS",
+      message: "El servicio de electromedicina está operativo. Configura el correo SMTP en Configuración para recibir avisos por email.",
+      recipient: admin.email,
+      status: "pendiente",
+      createdAt: t,
+      sentAt: null,
+    },
+  ]).run();
+
+  db.insert(appSettings)
+    .values({ key: "smtp", value: JSON.stringify({ host: "", port: 587, user: "", pass: "", from: "", secure: false }) })
+    .onConflictDoNothing()
+    .run();
 
   console.log("✅ Seed completado. Ejecuta `npm run dev` para arrancar.");
 }

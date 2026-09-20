@@ -1,5 +1,6 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth";
+import type { UserRole } from "@biomed/shared";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import EquipmentList from "./pages/EquipmentList";
@@ -10,6 +11,9 @@ import Requests from "./pages/Requests";
 import Tests from "./pages/Tests";
 import Calibration from "./pages/Calibration";
 import EquipmentReportPage from "./pages/EquipmentReport";
+import Reports from "./pages/Reports";
+import Users from "./pages/Users";
+import Settings from "./pages/Settings";
 import AvisoPublico from "./pages/AvisoPublico";
 import Layout from "./components/Layout";
 
@@ -17,6 +21,14 @@ function RequireAuth() {
   const { user, ready } = useAuth();
   if (!ready) return <div className="min-h-screen grid place-items-center text-slate-400">Cargando sesión…</div>;
   if (!user) return <Navigate to="/login" replace />;
+  return <Outlet />;
+}
+
+function RequireRole({ roles }: { roles: UserRole[] }) {
+  const { user, ready } = useAuth();
+  if (!ready) return <div className="min-h-screen grid place-items-center text-slate-400">Cargando sesión…</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!roles.includes(user.role)) return <Navigate to="/" replace />;
   return <Outlet />;
 }
 
@@ -36,6 +48,11 @@ export default function App() {
           <Route path="avisos" element={<Requests />} />
           <Route path="verificaciones" element={<Tests />} />
           <Route path="calibracion" element={<Calibration />} />
+          <Route path="informes" element={<Reports />} />
+          <Route element={<RequireRole roles={["admin"]} />}>
+            <Route path="usuarios" element={<Users />} />
+            <Route path="configuracion" element={<Settings />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
