@@ -19,6 +19,11 @@ import { userRoutes } from "./routes/users.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { attachmentRoutes, uploadsDir } from "./routes/attachments.ts";
 import { reportRoutes } from "./routes/reports.ts";
+import { auditRoutes } from "./routes/audit.ts";
+import { testTemplateRoutes } from "./routes/test-templates.ts";
+import { partRoutes } from "./routes/parts.ts";
+import { contractRoutes } from "./routes/contracts.ts";
+import { certificateRoutes } from "./routes/certificates.ts";
 
 const app = Fastify({ logger: true });
 
@@ -45,6 +50,11 @@ await app.register(userRoutes);
 await app.register(settingsRoutes);
 await app.register(attachmentRoutes);
 await app.register(reportRoutes);
+await app.register(auditRoutes);
+await app.register(testTemplateRoutes);
+await app.register(partRoutes);
+await app.register(contractRoutes);
+await app.register(certificateRoutes);
 
 app.get("/api/health", async () => ({ status: "ok", time: new Date().toISOString() }));
 

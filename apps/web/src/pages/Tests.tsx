@@ -1,28 +1,35 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Papa from "papaparse";
-import { FileUp, Plus } from "lucide-react";
-import type { Equipment, TestResult, TestImportRow } from "@biomed/shared";
-import { testImportRow } from "@biomed/shared";
+import { FileText, FileUp, Layers, Plus } from "lucide-react";
+import type { Equipment, TestResult, TestImportRow, TestTemplate } from "@biomed/shared";
+import { testImportRow, TEST_METHOD } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader } from "../components/ui";
+import CertificateModal from "../components/CertificateModal";
+import { verificationCertificate } from "../utils/pdf";
 
 type TestWithEquipment = TestResult;
 
 export default function Tests() {
-  const { hasRole } = useAuth();
+  const { hasRole, user } = useAuth();
   const qc = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [certFor, setCertFor] = useState<TestResult | null>(null);
   const canEdit = hasRole("admin", "tecnico");
 
   const { data: tests } = useQuery({ queryKey: ["tests"], queryFn: () => apiGet<TestWithEquipment[]>("/api/tests") });
+  const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
 
   const create = useMutation({
     mutationFn: (body: unknown) => apiPost("/api/tests", body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["tests"] }); qc.invalidateQueries({ queryKey: ["equipment"] }); setCreateOpen(false); },
   });
+
+  const certEquipment = useMemo(() => (certFor ? equipment?.find((e) => e.id === certFor.equipmentId) : undefined), [certFor, equipment]);
 
   return (
     <div>
@@ -32,6 +39,7 @@ export default function Tests() {
         actions={canEdit && (
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setImportOpen(true)}><FileUp size={15} /> Importar CSV</Button>
+            <Button variant="secondary" onClick={() => setTemplateOpen(true)}><Layers size={15} /> Verificar por plantilla</Button>
             <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Registrar test</Button>
           </div>
         )}
@@ -50,6 +58,7 @@ export default function Tests() {
                 <th className="px-4 py-3">Analizador</th>
                 <th className="px-4 py-3">Valor</th>
                 <th className="px-4 py-3">Resultado</th>
+                {canEdit && <th className="px-4 py-3 text-right">Certificado</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -61,6 +70,17 @@ export default function Tests() {
                   <td className="px-4 py-3 text-xs text-slate-500">{t.testerBrand} {t.testerModel}</td>
                   <td className="px-4 py-3">{t.value != null ? `${t.value} ${t.unit ?? ""}` : "—"}</td>
                   <td className="px-4 py-3"><Badge status={t.passed ? "operativo" : "averiado"}>{t.passed ? "Aprobado" : "No aprobado"}</Badge></td>
+                  {canEdit && (
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => setCertFor(t)}
+                        className="rounded-lg border border-emerald-300 px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50"
+                        title="Generar certificado PDF firmado"
+                      >
+                        <FileText size={13} className="mr-1 inline" /> Certificado
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -74,6 +94,29 @@ export default function Tests() {
       <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Importar resultados (CSV de analizador)" wide>
         <ImportForm onDone={() => { qc.invalidateQueries({ queryKey: ["tests"] }); setImportOpen(false); }} />
       </Modal>
+
+      {templateOpen && (
+        <TemplateRunModal
+          onClose={() => setTemplateOpen(false)}
+          onDone={() => {
+            qc.invalidateQueries({ queryKey: ["tests"] });
+            qc.invalidateQueries({ queryKey: ["equipment"] });
+            setTemplateOpen(false);
+          }}
+        />
+      )}
+
+      {certFor && certEquipment && (
+        <CertificateModal
+          type="verificacion"
+          refId={certFor.id}
+          title={`Certificado de verificación — ${certFor.equipmentName}`}
+          build={({ signer, signatureUrl }) =>
+            verificationCertificate({ equipment: certEquipment!, test: certFor!, signer, signatureUrl })
+          }
+          onClose={() => setCertFor(null)}
+        />
+      )}
     </div>
   );
 }
@@ -105,7 +148,7 @@ function TestForm({ onDone }: { onDone: (body: unknown) => void }) {
         </Field>
         <Field label="Prueba">
           <select className={inputCls} value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
-            {["tierra", "fuga_directa", "fuga_diferencial", "aislamiento", "funcional", "visual", "otros"].map((m) => <option key={m}>{m}</option>)}
+            {TEST_METHOD.map((m) => <option key={m} value={m}>{humanize(m)}</option>)}
           </select>
         </Field>
         <Field label="Norma">
@@ -129,6 +172,173 @@ function TestForm({ onDone }: { onDone: (body: unknown) => void }) {
       </label>
       <div className="flex justify-end"><Button type="submit" disabled={!f.equipmentId}>Registrar</Button></div>
     </form>
+  );
+}
+
+// ── Verificación por plantilla 62353 con límites reglamentarios ────────
+function TemplateRunModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
+  const { data: templates, isLoading: tmplLoading } = useQuery({
+    queryKey: ["test-templates"],
+    queryFn: () => apiGet<TestTemplate[]>("/api/test-templates"),
+  });
+
+  const [equipmentId, setEquipmentId] = useState(0);
+  const [templateId, setTemplateId] = useState(0);
+  const [meta, setMeta] = useState({
+    testedAt: new Date().toISOString().slice(0, 10),
+    testerBrand: "Rigel",
+    testerModel: "62353+",
+    operator: user?.name ?? "",
+  });
+  const [values, setValues] = useState<Record<number, string>>({});
+  const [manualPass, setManualPass] = useState<Record<number, boolean>>({});
+  const [err, setErr] = useState<string | null>(null);
+
+  const template = templates?.find((t) => t.id === templateId);
+
+  const passFor = (i: number) => {
+    const check = template!.checks[i];
+    const v = values[i];
+    if (v === undefined || v === "") return manualPass[i] ?? false;
+    const num = Number(v);
+    if (check.limit == null) return manualPass[i] ?? false;
+    return check.direction === "max" ? num <= check.limit : num >= check.limit;
+  };
+
+  const run = useMutation({
+    mutationFn: () => {
+      const rows = template!.checks.map((check, i) => {
+        const raw = values[i];
+        const value = raw === undefined || raw === "" ? null : Number(raw);
+        const manual = check.limit == null || value == null;
+        const passed = manual ? manualPass[i] ?? false : passFor(i);
+        return {
+          equipmentId,
+          testedAt: new Date(meta.testedAt).toISOString(),
+          testerBrand: meta.testerBrand || "—",
+          testerModel: meta.testerModel || "—",
+          standard: "IEC/EN 62353",
+          method: check.method,
+          value,
+          unit: check.unit,
+          limit: check.limit,
+          passed,
+          operator: meta.operator || "—",
+          label: check.label,
+          direction: check.direction,
+        };
+      });
+      return apiPost<{ inserted: number }>("/api/tests/batch", { rows });
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["tests"] });
+      onDone();
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : "Error al registrar"),
+  });
+
+  const previewsChecked = template?.checks.every((c, i) => (c.limit == null || values[i] === undefined || values[i] === "") ? manualPass[i] : passFor(i)) ?? false;
+
+  return (
+    <Modal open onClose={onClose} title="Verificación por plantilla (límites precargados)" wide>
+      <div className="space-y-4">
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          Carga una plantilla por familia de equipo y registra de una vez todas las pruebas con sus límites reglamentarios (UNE-EN 62353).
+        </p>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Equipo" required>
+            <select className={inputCls} value={equipmentId} onChange={(e) => setEquipmentId(Number(e.target.value))}>
+              <option value={0}>— Selecciona —</option>
+              {equipment?.map((e) => <option key={e.id} value={e.id}>{e.name} — {e.brand} {e.model}</option>)}
+            </select>
+          </Field>
+          <Field label="Plantilla" required>
+            <select className={inputCls} value={templateId} onChange={(e) => { setTemplateId(Number(e.target.value)); setValues({}); setManualPass({}); }}>
+              <option value={0}>— Selecciona —</option>
+              {templates?.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.category})</option>)}
+            </select>
+          </Field>
+          <Field label="Fecha" required>
+            <input type="date" className={inputCls} value={meta.testedAt} onChange={(e) => setMeta({ ...meta, testedAt: e.target.value })} />
+          </Field>
+          <Field label="Técnico" required>
+            <input className={inputCls} value={meta.operator} onChange={(e) => setMeta({ ...meta, operator: e.target.value })} />
+          </Field>
+          <Field label="Analizador (marca)">
+            <input className={inputCls} value={meta.testerBrand} onChange={(e) => setMeta({ ...meta, testerBrand: e.target.value })} />
+          </Field>
+          <Field label="Analizador (modelo)">
+            <input className={inputCls} value={meta.testerModel} onChange={(e) => setMeta({ ...meta, testerModel: e.target.value })} />
+          </Field>
+        </div>
+
+        {tmplLoading && <p className="text-sm text-slate-400">Cargando plantillas…</p>}
+
+        {template && (
+          <div className="overflow-hidden rounded-lg border border-slate-200">
+            <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {template.name}
+              {template.description && <span className="ml-2 font-normal normal-case text-slate-400">{template.description}</span>}
+            </div>
+            <table className="w-full text-left text-sm">
+              <tbody className="divide-y divide-slate-100">
+                {template.checks.map((check, i) => {
+                  const v = values[i];
+                  const isManual = check.limit == null;
+                  const autoOk = !isManual && v !== undefined && v !== "" ? passFor(i) : null;
+                  const ok = isManual ? manualPass[i] ?? false : autoOk === null ? false : autoOk;
+                  return (
+                    <tr key={i} className={v !== undefined && v !== "" && !isManual ? (autoOk ? "bg-emerald-50/50" : "bg-rose-50/50") : ""}>
+                      <td className="px-3 py-2">
+                        <p className="font-medium text-slate-700">{check.label}</p>
+                        <p className="text-xs text-slate-400">{humanize(check.method)}{check.limit != null ? ` · ${check.direction === "min" ? "≥" : "≤"} ${check.limit} ${check.unit ?? ""}` : ` · ${check.unit ?? ""}`}</p>
+                      </td>
+                      <td className="px-3 py-2 w-40">
+                        {isManual ? (
+                          <label className="flex items-center gap-2 text-xs text-slate-600">
+                            <input type="checkbox" checked={manualPass[i] ?? false} onChange={(e) => setManualPass({ ...manualPass, [i]: e.target.checked })} />
+                            Aprobado
+                          </label>
+                        ) : (
+                          <input
+                            type="number"
+                            step="any"
+                            className={inputCls}
+                            placeholder={`${check.unit ?? "valor"}`}
+                            value={v ?? ""}
+                            onChange={(e) => setValues({ ...values, [i]: e.target.value })}
+                          />
+                        )}
+                      </td>
+                      <td className="px-3 py-2 w-24">
+                        {v !== undefined && v !== "" && !isManual && (
+                          <Badge status={ok ? "operativo" : "averiado"}>{ok ? "OK" : "Fuera"}</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancelar</Button>
+          <Button
+            onClick={() => run.mutate()}
+            disabled={!equipmentId || !templateId || run.isPending || !previewsChecked || (template?.checks.length ?? 0) === 0}
+          >
+            {run.isPending ? "Registrando…" : `Registrar ${template?.checks.length ?? 0} pruebas`}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

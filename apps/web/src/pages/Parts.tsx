@@ -1,0 +1,285 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { History, Minus, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
+import type { Equipment, Part, PartUsage, WorkOrder } from "@biomed/shared";
+import { apiDelete, apiGet, apiPost, apiPut } from "../api";
+import { useAuth } from "../auth";
+import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader } from "../components/ui";
+
+type PartWithLow = Part & { lowStock: boolean };
+
+export default function Parts() {
+  const { hasRole } = useAuth();
+  const qc = useQueryClient();
+  const canEdit = hasRole("admin", "tecnico");
+  const canDelete = hasRole("admin");
+  const [filter, setFilter] = useState<"" | "low">("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editFor, setEditFor] = useState<Part | null>(null);
+  const [opsFor, setOpsFor] = useState<PartWithLow | null>(null); // uso / reposición
+  const [historyFor, setHistoryFor] = useState<Part | null>(null);
+
+  const { data: parts, isLoading } = useQuery({
+    queryKey: ["parts"],
+    queryFn: () => apiGet<PartWithLow[]>("/api/parts"),
+  });
+
+  const inval = () => {
+    qc.invalidateQueries({ queryKey: ["parts"] });
+    qc.invalidateQueries({ queryKey: ["alerts"] });
+  };
+
+  const remove = useMutation({
+    mutationFn: (id: number) => apiDelete(`/api/parts/${id}`),
+    onSuccess: inval,
+  });
+
+  const filtered = parts?.filter((p) => !filter || p.lowStock);
+
+  return (
+    <div>
+      <PageHeader
+        title="Stock de repuestos"
+        subtitle="Piezas y consumibles por equipo, mínimos de reposición y consumos vinculados a OTs."
+        actions={
+          canEdit && (
+            <div className="flex gap-2">
+              <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo repuesto</Button>
+            </div>
+          )
+        }
+      />
+
+      <div className="mb-4 flex gap-2">
+        <button onClick={() => setFilter("")} className={`rounded-full px-3 py-1 text-xs font-medium transition ${filter === "" ? "bg-slate-800 text-white" : "bg-white text-slate-600 border border-slate-300 hover:bg-slate-50"}`}>Todos</button>
+        <button onClick={() => setFilter("low")} className={`rounded-full px-3 py-1 text-xs font-medium transition ${filter === "low" ? "bg-rose-600 text-white" : "bg-white text-rose-600 border border-rose-300 hover:bg-rose-50"}`}>
+          ⚠ Bajo mínimo ({parts?.filter((p) => p.lowStock).length ?? 0})
+        </button>
+      </div>
+
+      {isLoading ? (
+        <p className="text-sm text-slate-400">Cargando…</p>
+      ) : !filtered || filtered.length === 0 ? (
+        <EmptyState message="Sin repuestos que mostrar." />
+      ) : (
+        <Card>
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-2">Repuesto</th>
+                <th className="px-3 py-2">Categoría</th>
+                <th className="px-3 py-2">Stock</th>
+                <th className="px-3 py-2">Mínimo</th>
+                <th className="px-3 py-2">Estado</th>
+                <th className="px-3 py-2">Coste ud.</th>
+                <th className="px-3 py-2">Ubicación</th>
+                <th className="px-3 py-2 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.map((p) => (
+                <tr key={p.id} className={p.lowStock ? "bg-rose-50/40" : ""}>
+                  <td className="px-3 py-2">
+                    <div className="font-medium text-slate-800">{p.name}</div>
+                    {p.partNumber && <div className="font-mono text-xs text-slate-400">{p.partNumber}</div>}
+                  </td>
+                  <td className="px-3 py-2 text-slate-600">{p.category}</td>
+                  <td className="px-3 py-2 font-semibold text-slate-800">{p.stock} {p.unit}</td>
+                  <td className="px-3 py-2 text-slate-500">{p.minStock} {p.unit}</td>
+                  <td className="px-3 py-2">
+                    <Badge status={p.stock === 0 ? "averiado" : p.lowStock ? "proximo" : "operativo"}>
+                      {p.stock === 0 ? "Agotado" : p.lowStock ? "Bajo mínimo" : "En stock"}
+                    </Badge>
+                  </td>
+                  <td className="px-3 py-2 text-slate-600">{p.unitCost != null ? fmtMoney(p.unitCost) : "—"}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">{p.location ?? "—"}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex justify-end gap-1">
+                      {canEdit && (
+                        <>
+                          <button title="Registrar uso / reponer" onClick={() => setOpsFor(p)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-blue-600">
+                            <Minus size={13} />
+                          </button>
+                          <button title="Historial de consumos" onClick={() => setHistoryFor(p)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-blue-600">
+                            <History size={13} />
+                          </button>
+                          <button title="Editar" onClick={() => setEditFor(p)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-blue-600">
+                            <Pencil size={13} />
+                          </button>
+                        </>
+                      )}
+                      {canDelete && (
+                        <button title="Eliminar" onClick={() => confirm(`¿Eliminar ${p.name}?`) && remove.mutate(p.id)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600">
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo repuesto">
+        <PartForm defaultValues={null} onDone={() => { setCreateOpen(false); inval(); }} />
+      </Modal>
+      <Modal open={Boolean(editFor)} onClose={() => setEditFor(null)} title={`Editar repuesto — ${editFor?.name ?? ""}`}>
+        {editFor && <PartForm defaultValues={editFor} onDone={() => { setEditFor(null); inval(); }} />}
+      </Modal>
+      <Modal open={Boolean(opsFor)} onClose={() => setOpsFor(null)} title={`Operaciones de stock — ${opsFor?.name ?? ""}`}>
+        {opsFor && <OpsForm part={opsFor} onDone={() => { setOpsFor(null); inval(); }} />}
+      </Modal>
+      <Modal open={Boolean(historyFor)} onClose={() => setHistoryFor(null)} title={`Historial — ${historyFor?.name ?? ""}`} wide>
+        {historyFor && <UsageHistory part={historyFor} />}
+      </Modal>
+    </div>
+  );
+}
+
+function PartForm({ defaultValues, onDone }: { defaultValues: Part | null; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [f, setF] = useState({
+    name: defaultValues?.name ?? "",
+    partNumber: defaultValues?.partNumber ?? "",
+    category: defaultValues?.category ?? "",
+    stock: defaultValues?.stock != null ? String(defaultValues.stock) : "0",
+    minStock: defaultValues?.minStock != null ? String(defaultValues.minStock) : "1",
+    unitCost: defaultValues?.unitCost != null ? String(defaultValues.unitCost) : "",
+    unit: defaultValues?.unit ?? "ud",
+    location: defaultValues?.location ?? "",
+    notes: defaultValues?.notes ?? "",
+  });
+  const isEdit = Boolean(defaultValues);
+  const mut = useMutation({
+    mutationFn: () => {
+      const body = {
+        name: f.name,
+        partNumber: f.partNumber || null,
+        category: f.category,
+        stock: Number(f.stock) || 0,
+        minStock: Number(f.minStock) || 0,
+        unitCost: f.unitCost === "" ? null : Number(f.unitCost),
+        unit: f.unit || "ud",
+        location: f.location || null,
+        notes: f.notes || null,
+      };
+      return isEdit ? apiPut(`/api/parts/${defaultValues!.id}`, body) : apiPost("/api/parts", body);
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["parts"] }); onDone(); },
+  });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="grid grid-cols-2 gap-4">
+      <Field label="Nombre" required><input className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+      <Field label="Nº de pieza"><input className={inputCls} value={f.partNumber} onChange={(e) => setF({ ...f, partNumber: e.target.value })} /></Field>
+      <Field label="Categoría" required><input className={inputCls} placeholder="Baterías, sensores…" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></Field>
+      <Field label="Ubicación"><input className={inputCls} placeholder="Taller A1…" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></Field>
+      <Field label="Stock actual" required><input type="number" min={0} className={inputCls} value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} /></Field>
+      <Field label="Mínimo de reposición" required><input type="number" min={0} className={inputCls} value={f.minStock} onChange={(e) => setF({ ...f, minStock: e.target.value })} /></Field>
+      <Field label="Coste unitario (€)"><input type="number" step="0.01" min={0} className={inputCls} value={f.unitCost} onChange={(e) => setF({ ...f, unitCost: e.target.value })} /></Field>
+      <Field label="Unidad"><input className={inputCls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} /></Field>
+      <div className="col-span-2"><Field label="Notas"><input className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
+      <div className="col-span-2 flex justify-end">
+        <Button type="submit" disabled={!f.name || !f.category}>{isEdit ? "Guardar cambios" : "Crear repuesto"}</Button>
+      </div>
+    </form>
+  );
+}
+
+function OpsForm({ part, onDone }: { part: PartWithLow; onDone: () => void }) {
+  const qc = useQueryClient();
+  const { data: wos } = useQuery({ queryKey: ["work-orders"], queryFn: () => apiGet<WorkOrder[]>("/api/work-orders") });
+  const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
+  const [kind, setKind] = useState<"uso" | "restock">("uso");
+  const [qty, setQty] = useState("1");
+  const [workOrderId, setWorkOrderId] = useState(0);
+  const [equipmentId, setEquipmentId] = useState(0);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  const mut = useMutation({
+    mutationFn: () => {
+      const n = Math.max(1, Math.floor(Number(qty) || 1));
+      if (kind === "uso") {
+        return apiPost(`/api/parts/${part.id}/usage`, { qty: n, workOrderId: workOrderId || null, equipmentId: equipmentId || null, note: note || null });
+      }
+      return apiPost(`/api/parts/${part.id}/restock`, { qty: n });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["parts"] });
+      qc.invalidateQueries({ queryKey: ["alerts"] });
+      onDone();
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+  });
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="space-y-4">
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setKind("uso")} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${kind === "uso" ? "bg-slate-800 text-white" : "bg-white border border-slate-300 text-slate-600"}`}>
+          <Minus size={13} className="mr-1 inline" /> Consumo
+        </button>
+        <button type="button" onClick={() => setKind("restock")} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${kind === "restock" ? "bg-slate-800 text-white" : "bg-white border border-slate-300 text-slate-600"}`}>
+          <PackagePlus size={13} className="mr-1 inline" /> Reposición
+        </button>
+      </div>
+      <p className="text-sm text-slate-500">
+        Stock actual: <b>{part.stock} {part.unit}</b> · mínimo {part.minStock} {part.unit}
+      </p>
+      <Field label={kind === "uso" ? "Cantidad consumida" : "Cantidad a reponer"} required>
+        <input type="number" min={1} className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} />
+      </Field>
+      {kind === "uso" && (
+        <>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="OT vinculada (opcional)">
+              <select className={inputCls} value={workOrderId} onChange={(e) => setWorkOrderId(Number(e.target.value))}>
+                <option value={0}>— Sin OT —</option>
+                {wos?.map((w) => <option key={w.id} value={w.id}>#{w.id} {w.equipmentName}</option>)}
+              </select>
+            </Field>
+            <Field label="Equipo (opcional)">
+              <select className={inputCls} value={equipmentId} onChange={(e) => setEquipmentId(Number(e.target.value))}>
+                <option value={0}>— Sin equipo —</option>
+                {equipment?.map((e2) => <option key={e2.id} value={e2.id}>{e2.name}</option>)}
+              </select>
+            </Field>
+          </div>
+          <Field label="Nota"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Motivo del consumo…" /></Field>
+        </>
+      )}
+      {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={mut.isPending || !qty}>{kind === "uso" ? "Registrar consumo" : "Registrar reposición"}</Button>
+      </div>
+    </form>
+  );
+}
+
+function UsageHistory({ part }: { part: Part }) {
+  const { data: usages, isLoading } = useQuery({
+    queryKey: ["parts", part.id, "usages"],
+    queryFn: () => apiGet<PartUsage[]>(`/api/parts/${part.id}/usages`),
+  });
+  if (isLoading) return <p className="text-sm text-slate-400">Cargando…</p>;
+  if (!usages || usages.length === 0) return <EmptyState message="Sin consumos registrados para este repuesto." />;
+  return (
+    <table className="w-full text-left text-sm">
+      <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+        <tr><th className="px-3 py-2">Fecha</th><th className="px-3 py-2">Cantidad</th><th className="px-3 py-2">OT</th><th className="px-3 py-2">Operador</th><th className="px-3 py-2">Nota</th></tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {usages.map((u) => (
+          <tr key={u.id}>
+            <td className="px-3 py-2 text-slate-500">{fmtDate(u.usedAt)}</td>
+            <td className="px-3 py-2 font-semibold text-slate-800">-{u.qty} {part.unit}</td>
+            <td className="px-3 py-2 text-slate-600">{u.workOrderId ? `#${u.workOrderId}` : "—"}</td>
+            <td className="px-3 py-2 text-slate-600">{u.operator}</td>
+            <td className="px-3 py-2 text-xs text-slate-500">{u.note ?? "—"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

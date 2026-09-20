@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, Bell, ClipboardList, Gauge, HeartPulse, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldCheck, TestTubes, Users } from "lucide-react";
+import { BarChart3, Bell, Boxes, ClipboardList, FileSignature, Gauge, HeartPulse, History, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldCheck, TestTubes, Users } from "lucide-react";
 import { useAuth } from "../auth";
 import { humanize, Badge } from "./ui";
 import AlertStrip from "./AlertStrip";
@@ -12,11 +12,14 @@ const nav = [
   { to: "/avisos", label: "Avisos de avería", icon: Bell },
   { to: "/verificaciones", label: "Verificaciones IEC 62353", icon: TestTubes },
   { to: "/calibracion", label: "Calibración 17025", icon: Gauge },
+  { to: "/repuestos", label: "Repuestos", icon: Boxes },
+  { to: "/contratos", label: "Contratos y garantías", icon: FileSignature },
   { to: "/informes", label: "Informes", icon: BarChart3 },
 ];
 
 const adminNav = [
   { to: "/usuarios", label: "Usuarios", icon: Users },
+  { to: "/auditoria", label: "Auditoría", icon: History },
   { to: "/configuracion", label: "Configuración", icon: SettingsIcon },
 ];
 

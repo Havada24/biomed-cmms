@@ -14,6 +14,9 @@ import EquipmentReportPage from "./pages/EquipmentReport";
 import Reports from "./pages/Reports";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
+import Parts from "./pages/Parts";
+import Contracts from "./pages/Contracts";
+import Audit from "./pages/Audit";
 import AvisoPublico from "./pages/AvisoPublico";
 import Layout from "./components/Layout";
 
@@ -49,9 +52,14 @@ export default function App() {
           <Route path="verificaciones" element={<Tests />} />
           <Route path="calibracion" element={<Calibration />} />
           <Route path="informes" element={<Reports />} />
+          <Route element={<RequireRole roles={["admin", "tecnico"]} />}>
+            <Route path="repuestos" element={<Parts />} />
+            <Route path="contratos" element={<Contracts />} />
+          </Route>
           <Route element={<RequireRole roles={["admin"]} />}>
             <Route path="usuarios" element={<Users />} />
             <Route path="configuracion" element={<Settings />} />
+            <Route path="auditoria" element={<Audit />} />
           </Route>
         </Route>
       </Route>

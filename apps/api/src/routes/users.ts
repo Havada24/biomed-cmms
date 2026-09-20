@@ -5,6 +5,7 @@ import { db } from "../db/client.ts";
 import { users } from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
 import type { UserRole } from "@biomed/shared";
+import { audit } from "../lib/audit.ts";
 
 const toPublic = (u: { id: number; name: string; email: string; role: string; active: boolean; createdAt: string }) => ({
   id: u.id,
@@ -37,6 +38,7 @@ export async function userRoutes(app: FastifyInstance) {
     const existing = db.select().from(users).where(eq(users.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Usuario no encontrado" });
     const row = db.update(users).set(body.data).where(eq(users.id, id)).returning().get();
+    audit(req.authUser!.name, "usuario_actualizado", "user", id, body.data);
     return toPublic(row);
   });
 }

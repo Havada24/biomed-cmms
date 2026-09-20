@@ -6,6 +6,7 @@ import { equipment, serviceRequests, workOrders } from "../db/schema.ts";
 import { serviceRequestInputSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
 import { notifyRecipients } from "../lib/mailer.ts";
+import { audit } from "../lib/audit.ts";
 
 export async function requestRoutes(app: FastifyInstance) {
   // Listado de avisos (todas las roles autenticados)
@@ -36,6 +37,7 @@ export async function requestRoutes(app: FastifyInstance) {
       `Equipo: ${eqRow.name} (${eqRow.brand} ${eqRow.model} · ${eqRow.department})\n\n${row.description}\n\nNotificado por: ${row.reportedBy}`,
       ["tecnico", "admin"]
     );
+    audit(req.authUser!.name, "aviso_creado", "request", row.id, { equipmentId: row.equipmentId });
     return reply.code(201).send(row);
   });
 
@@ -79,6 +81,7 @@ export async function requestRoutes(app: FastifyInstance) {
     }).returning().get();
 
     db.update(serviceRequests).set({ status: "convertido", workOrderId: wo.id }).where(eq(serviceRequests.id, id)).run();
+    audit(req.authUser!.name, "aviso_convertido", "request", id, { workOrderId: wo.id });
     return { request: { ...sr, status: "convertido", workOrderId: wo.id }, workOrder: wo };
   });
 
@@ -87,6 +90,7 @@ export async function requestRoutes(app: FastifyInstance) {
     const sr = db.select().from(serviceRequests).where(eq(serviceRequests.id, id)).get();
     if (!sr) return reply.code(404).send({ error: "Aviso no encontrado" });
     db.update(serviceRequests).set({ status: "cerrado" }).where(eq(serviceRequests.id, id)).run();
+    audit(req.authUser!.name, "aviso_cerrado", "request", id);
     return { ok: true };
   });
 }

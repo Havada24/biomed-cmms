@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Paperclip, Plus, Download } from "lucide-react";
+import { CheckCircle2, Paperclip, Plus, Download, PenLine } from "lucide-react";
 import type { Equipment, WorkOrder } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { useAuth } from "../auth";
@@ -9,6 +9,7 @@ import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, humanize, in
 import { WORK_ORDER_STATUS } from "@biomed/shared";
 import { downloadCsv } from "../utils/csv";
 import Attachments from "../components/Attachments";
+import CompleteWoModal from "../components/CompleteWoModal";
 
 export default function WorkOrders() {
   const { hasRole } = useAuth();
@@ -16,6 +17,7 @@ export default function WorkOrders() {
   const [filter, setFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [attachesFor, setAttachesFor] = useState<number | null>(null);
+  const [completeFor, setCompleteFor] = useState<WorkOrder | null>(null);
   const canEdit = hasRole("admin", "tecnico");
 
   const { data: wos, isLoading } = useQuery({
@@ -97,6 +99,11 @@ export default function WorkOrders() {
                   <p className="mt-1 text-xs text-slate-400">
                     {wo.openedBy} {wo.assignedTo && `→ ${wo.assignedTo}`} {wo.closedAt && `· Cierre ${fmtDate(wo.closedAt)}`}
                   </p>
+                  {wo.signedBy && (
+                    <p className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-700">
+                      <PenLine size={12} /> Firmada por {wo.signedBy} · {fmtDate(wo.signedAt)}
+                    </p>
+                  )}
                 </div>
                 {canEdit && !["completada", "cancelada"].includes(wo.status) && (
                   <div className="flex shrink-0 flex-col gap-1.5">
@@ -116,15 +123,9 @@ export default function WorkOrders() {
                         {WORK_ORDER_STATUS.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
                       </select>
                     </div>
-                    {wo.status === "en_curso" && (
-                      <button className="text-left text-xs text-blue-600 hover:underline" onClick={() => {
-                        const resolution = prompt("Resolución de la OT:");
-                        const hours = Number(prompt("Horas:", "1"));
-                        if (resolution) patch.mutate({ id: wo.id, body: { resolution, hours: Number.isFinite(hours) ? hours : null, status: "completada" } });
-                      }}>
-                        Completar…
-                      </button>
-                    )}
+                    <button className="flex items-center gap-1 text-left text-xs font-medium text-emerald-700 hover:underline" onClick={() => setCompleteFor(wo)}>
+                      <CheckCircle2 size={13} /> Checklist + firma y cerrar…
+                    </button>
                   </div>
                 )}
               </div>
@@ -140,6 +141,8 @@ export default function WorkOrders() {
       <Modal open={attachesFor != null} onClose={() => setAttachesFor(null)} title={`Adjuntos de la OT #${attachesFor ?? ""}`}>
         {attachesFor != null && <Attachments entityType="work_order" entityId={attachesFor} />}
       </Modal>
+
+      {completeFor && <CompleteWoModal wo={completeFor} onClose={() => setCompleteFor(null)} />}
     </div>
   );
 }

@@ -27,3 +27,6 @@ Thumbs.db
 # Lock de SQLite WAL
 *.db-wal
 *.db-shm
+
+# Adjuntos / certificados generados en runtime
+apps/api/data/uploads/

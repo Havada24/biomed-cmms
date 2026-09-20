@@ -5,6 +5,7 @@ import { db, now, addDays } from "../db/client.ts";
 import { equipment, workOrders, testResults, serviceRequests, pmSchedules } from "../db/schema.ts";
 import { equipmentInputSchema } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
+import { audit } from "../lib/audit.ts";
 
 export async function equipmentRoutes(app: FastifyInstance) {
   // Listado con búsqueda y filtros
@@ -104,6 +105,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const body = equipmentInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const row = db.insert(equipment).values({ ...body.data, createdAt: now() }).returning().get();
+    audit(req.authUser!.name, "equipo_creado", "equipment", row.id, { name: row.name, inventoryNo: row.inventoryNo });
     return reply.code(201).send(row);
   });
 
@@ -114,12 +116,16 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const existing = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Equipo no encontrado" });
     const row = db.update(equipment).set({ ...body.data }).where(eq(equipment.id, id)).returning().get();
+    audit(req.authUser!.name, "equipo_editado", "equipment", id, { name: row.name });
     return row;
   });
 
   app.delete("/api/equipment/:id", { preHandler: requireRole("admin") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const existing = db.select().from(equipment).where(eq(equipment.id, id)).get();
+    if (!existing) return reply.code(404).send({ error: "Equipo no encontrado" });
     db.delete(equipment).where(eq(equipment.id, id)).run();
+    audit(req.authUser!.name, "equipo_eliminado", "equipment", id, { name: existing.name });
     return { ok: true };
   });
 }

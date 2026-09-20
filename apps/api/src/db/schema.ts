@@ -54,6 +54,19 @@ export const workOrders = sqliteTable("work_orders", {
   source: text("source", { enum: ["manual", "pm", "aviso"] }).notNull().default("manual"),
   createdAt: text("created_at").notNull(),
   closedAt: text("closed_at"),
+  signedBy: text("signed_by"),
+  signedAt: text("signed_at"),
+  signatureUrl: text("signature_url"),
+});
+
+export const woChecklistItems = sqliteTable("wo_checklist_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  workOrderId: integer("work_order_id")
+    .notNull()
+    .references(() => workOrders.id),
+  label: text("label").notNull(),
+  done: integer("done", { mode: "boolean" }).notNull().default(false),
+  note: text("note"),
 });
 
 export const serviceRequests = sqliteTable("service_requests", {
@@ -95,7 +108,7 @@ export const testResults = sqliteTable("test_results", {
   testerModel: text("tester_model").notNull(),
   standard: text("standard").notNull().default("IEC/EN 62353"),
   method: text("method", {
-    enum: ["tierra", "fuga_directa", "fuga_diferencial", "aislamiento", "funcional", "visual", "otros"],
+    enum: ["tierra", "fuga_directa", "fuga_diferencial", "fuga_paciente", "aislamiento", "funcional", "visual", "otros"],
   }).notNull(),
   value: real("value"),
   unit: text("unit"),
@@ -164,4 +177,77 @@ export const notifications = sqliteTable("notifications", {
 export const appSettings = sqliteTable("app_settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
+});
+
+export const auditLog = sqliteTable("audit_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  actor: text("actor").notNull(),
+  action: text("action").notNull(),
+  entityType: text("entity_type"),
+  entityId: integer("entity_id"),
+  details: text("details"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const testTemplates = sqliteTable("test_templates", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  category: text("category").notNull(),
+  description: text("description"),
+  checks: text("checks", { mode: "json" })
+    .$type<Array<{ label: string; method: string; unit: string | null; limit: number | null; direction: "max" | "min" }>>()
+    .notNull()
+    .default([]),
+  createdAt: text("created_at").notNull(),
+});
+
+export const parts = sqliteTable("parts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  partNumber: text("part_number"),
+  category: text("category").notNull(),
+  stock: integer("stock").notNull().default(0),
+  minStock: integer("min_stock").notNull().default(0),
+  unitCost: real("unit_cost"),
+  unit: text("unit").notNull(),
+  location: text("location"),
+  notes: text("notes"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const partUsages = sqliteTable("part_usages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  partId: integer("part_id")
+    .notNull()
+    .references(() => parts.id),
+  workOrderId: integer("work_order_id"),
+  equipmentId: integer("equipment_id"),
+  qty: integer("qty").notNull(),
+  operator: text("operator").notNull(),
+  note: text("note"),
+  usedAt: text("used_at").notNull(),
+});
+
+export const contracts = sqliteTable("contracts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  supplier: text("supplier").notNull(),
+  type: text("type", { enum: ["mantenimiento", "garantia", "servicio"] }).notNull(),
+  equipmentId: integer("equipment_id"),
+  description: text("description"),
+  startDate: text("start_date"),
+  endDate: text("end_date"),
+  annualCost: real("annual_cost"),
+  notes: text("notes"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const certificates = sqliteTable("certificates", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  type: text("type", { enum: ["verificacion", "calibracion"] }).notNull(),
+  refId: integer("ref_id").notNull(),
+  signer: text("signer").notNull(),
+  storedName: text("stored_name").notNull(),
+  originalName: text("original_name").notNull(),
+  size: integer("size").notNull(),
+  createdAt: text("created_at").notNull(),
 });

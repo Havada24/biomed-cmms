@@ -2,9 +2,10 @@ import type { FastifyInstance } from "fastify";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
-import { equipment, testResults, workOrders } from "../db/schema.ts";
-import { testResultInputSchema, testImportRow } from "@biomed/shared";
+import { equipment, testResults } from "../db/schema.ts";
+import { testResultInputSchema, testImportRow, testTemplateRunRow } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
+import { audit } from "../lib/audit.ts";
 
 export async function testRoutes(app: FastifyInstance) {
   app.get("/api/tests", { preHandler: requireAuth }, async (req) => {
@@ -38,7 +39,43 @@ export async function testRoutes(app: FastifyInstance) {
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
     const row = db.insert(testResults).values(body.data).returning().get();
+    audit(req.authUser!.name, "verificacion_registrada", "test", row.id, { equipmentId: row.equipmentId, method: row.method, passed: row.passed });
     return reply.code(201).send(row);
+  });
+
+  // Registrar varias pruebas de una vez (flujo por plantilla 62353)
+  app.post("/api/tests/batch", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const body = z.object({ rows: z.array(testTemplateRunRow).min(1) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
+    const eqId = body.data.rows[0].equipmentId;
+    const eqRow = db.select().from(equipment).where(eq(equipment.id, eqId)).get();
+    if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+
+    const inserted = [];
+    for (const r of body.data.rows) {
+      inserted.push(
+        db.insert(testResults).values({
+          equipmentId: r.equipmentId,
+          testedAt: r.testedAt,
+          testerBrand: r.testerBrand,
+          testerModel: r.testerModel,
+          standard: r.standard,
+          method: r.method,
+          value: r.value,
+          unit: r.unit,
+          limit: r.limit,
+          passed: r.passed,
+          notes: r.notes ?? r.label,
+          operator: r.operator,
+        }).returning().get()
+      );
+    }
+    audit(req.authUser!.name, "verificacion_plantilla", "test", eqId, {
+      equipmentId: eqId,
+      pruebas: inserted.length,
+      aprobadas: inserted.filter((r) => r.passed).length,
+    });
+    return reply.code(201).send({ inserted: inserted.length, results: inserted });
   });
 
   // Importación masiva desde analizador (JSON ya normalizado por el frontend, CSV mapeado)
@@ -74,6 +111,7 @@ export async function testRoutes(app: FastifyInstance) {
         }).returning().get()
       );
     }
+    audit(req.authUser!.name, "importacion_tests", "test", toInsert[0]?.equipmentId ?? null, { imported: inserted.length, skipped });
     return { imported: inserted.length, skipped };
   });
 }

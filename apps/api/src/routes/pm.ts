@@ -2,9 +2,10 @@ import type { FastifyInstance } from "fastify";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now, addDays } from "../db/client.ts";
-import { equipment, pmSchedules, workOrders } from "../db/schema.ts";
+import { equipment, pmSchedules, woChecklistItems, workOrders } from "../db/schema.ts";
 import { pmScheduleInputSchema } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
+import { audit } from "../lib/audit.ts";
 
 function pmState(nextDue: string): "al_dia" | "proximo" | "vencido" {
   const due = new Date(nextDue).getTime();
@@ -88,6 +89,14 @@ export async function pmRoutes(app: FastifyInstance) {
       .returning()
       .get();
 
-    return { schedule: sched, workOrderId: wo.id };
+    // El checklist de la OT se copia desde las comprobaciones del PM
+    if (sched.templateChecks.length > 0) {
+      db.insert(woChecklistItems)
+        .values(sched.templateChecks.map((label) => ({ workOrderId: wo.id, label, done: false, note: null })))
+        .run();
+    }
+
+    audit(req.authUser!.name, "pm_ejecutado", "pm_schedule", id, { workOrderId: wo.id, title: sched.title });
+    return { schedule: { ...sched, lastRun: today, nextDue: addDays(today, sched.intervalDays) }, workOrderId: wo.id };
   });
 }

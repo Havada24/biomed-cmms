@@ -1,10 +1,31 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
-import { equipment, workOrders } from "../db/schema.ts";
+import { equipment, woChecklistItems, workOrders } from "../db/schema.ts";
 import { workOrderInputSchema, WORK_ORDER_STATUS } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
+import { audit } from "../lib/audit.ts";
+
+const woColumns = {
+  id: workOrders.id,
+  equipmentId: workOrders.equipmentId,
+  type: workOrders.type,
+  status: workOrders.status,
+  priority: workOrders.priority,
+  assignedTo: workOrders.assignedTo,
+  openedBy: workOrders.openedBy,
+  description: workOrders.description,
+  resolution: workOrders.resolution,
+  cost: workOrders.cost,
+  hours: workOrders.hours,
+  source: workOrders.source,
+  createdAt: workOrders.createdAt,
+  closedAt: workOrders.closedAt,
+  signedBy: workOrders.signedBy,
+  signedAt: workOrders.signedAt,
+  signatureUrl: workOrders.signatureUrl,
+};
 
 export async function workOrderRoutes(app: FastifyInstance) {
   app.get("/api/work-orders", { preHandler: requireAuth }, async (req) => {
@@ -14,23 +35,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
       equipmentId: z.coerce.number().int().optional(),
     }).parse(req.query);
 
-    const base = db.select({
-      id: workOrders.id,
-      equipmentId: workOrders.equipmentId,
-      type: workOrders.type,
-      status: workOrders.status,
-      priority: workOrders.priority,
-      assignedTo: workOrders.assignedTo,
-      openedBy: workOrders.openedBy,
-      description: workOrders.description,
-      resolution: workOrders.resolution,
-      cost: workOrders.cost,
-      hours: workOrders.hours,
-      source: workOrders.source,
-      createdAt: workOrders.createdAt,
-      closedAt: workOrders.closedAt,
-      equipmentName: equipment.name,
-    }).from(workOrders).innerJoin(equipment, eq(workOrders.equipmentId, equipment.id));
+    const base = db.select({ ...woColumns, equipmentName: equipment.name }).from(workOrders).innerJoin(equipment, eq(workOrders.equipmentId, equipment.id));
 
     const conds = [];
     if (q.status) conds.push(eq(workOrders.status, q.status as never));
@@ -58,6 +63,14 @@ export async function workOrderRoutes(app: FastifyInstance) {
       })
       .returning()
       .get();
+
+    // Si la OT llega con checklist inicial, la creamos
+    const checks = z.array(z.object({ label: z.string().min(1) })).safeParse((req.body as { checklist?: unknown[] })?.checklist);
+    if (checks.success && checks.data.length > 0) {
+      db.insert(woChecklistItems).values(checks.data.map((c) => ({ workOrderId: row.id, label: c.label, done: false, note: null }))).run();
+    }
+
+    audit(req.authUser!.name, "ot_creada", "work_order", row.id, { equipmentId: row.equipmentId, type: row.type });
     return reply.code(201).send(row);
   });
 
@@ -83,29 +96,101 @@ export async function workOrderRoutes(app: FastifyInstance) {
       .where(eq(workOrders.id, id))
       .returning()
       .get();
+
+    if (body.data.status || body.data.assignedTo !== undefined) {
+      audit(req.authUser!.name, "ot_actualizada", "work_order", id, body.data);
+    }
     return row;
   });
 
+  // Detalle de OT con su checklist
   app.get("/api/work-orders/:id", { preHandler: requireAuth }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
-    const row = db.select({
-      id: workOrders.id,
-      equipmentId: workOrders.equipmentId,
-      type: workOrders.type,
-      status: workOrders.status,
-      priority: workOrders.priority,
-      assignedTo: workOrders.assignedTo,
-      openedBy: workOrders.openedBy,
-      description: workOrders.description,
-      resolution: workOrders.resolution,
-      cost: workOrders.cost,
-      hours: workOrders.hours,
-      source: workOrders.source,
-      createdAt: workOrders.createdAt,
-      closedAt: workOrders.closedAt,
-      equipmentName: equipment.name,
-    }).from(workOrders).innerJoin(equipment, eq(workOrders.equipmentId, equipment.id)).where(eq(workOrders.id, id)).get();
+    const row = db.select({ ...woColumns, equipmentName: equipment.name }).from(workOrders).innerJoin(equipment, eq(workOrders.equipmentId, equipment.id)).where(eq(workOrders.id, id)).get();
     if (!row) return reply.code(404).send({ error: "OT no encontrada" });
+    const checklist = db.select().from(woChecklistItems).where(eq(woChecklistItems.workOrderId, id)).all();
+    return { ...row, checklist };
+  });
+
+  // Añadir un ítem al checklist de una OT
+  app.post("/api/work-orders/:id/checks", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const body = z.object({ label: z.string().min(1) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Descripción del paso requerida" });
+    const wo = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
+    if (!wo) return reply.code(404).send({ error: "OT no encontrada" });
+    const row = db.insert(woChecklistItems).values({ workOrderId: id, label: body.data.label, done: false, note: null }).returning().get();
+    return reply.code(201).send(row);
+  });
+
+  // Cierre con checklist + firma digital (auditable)
+  app.post("/api/work-orders/:id/complete", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const body = z
+      .object({
+        resolution: z.string().min(1),
+        hours: z.number().nonnegative().optional(),
+        cost: z.number().nonnegative().optional(),
+        signedBy: z.string().min(2),
+        signatureUrl: z.string().min(10),
+        checks: z.array(z.object({ id: z.number().int(), done: z.boolean(), note: z.string().nullable().optional() })).optional(),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos incompletos para cerrar la OT", details: body.error.flatten() });
+    const wo = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
+    if (!wo) return reply.code(404).send({ error: "OT no encontrada" });
+    if (wo.status === "completada" || wo.status === "cancelada") {
+      return reply.code(409).send({ error: "La OT ya está cerrada" });
+    }
+
+    // Guardar checklist individualmente (con mutación simple por fila)
+    if (body.data.checks) {
+      for (const c of body.data.checks) {
+        db.update(woChecklistItems)
+          .set({ done: c.done, note: c.note ?? null })
+          .where(eq(woChecklistItems.id, c.id))
+          .run();
+      }
+    }
+
+    const closedAt = now();
+    const row = db
+      .update(workOrders)
+      .set({
+        resolution: body.data.resolution,
+        hours: body.data.hours ?? null,
+        cost: body.data.cost ?? null,
+        status: "completada",
+        closedAt,
+        signedBy: body.data.signedBy,
+        signedAt: closedAt,
+        signatureUrl: body.data.signatureUrl,
+      })
+      .where(eq(workOrders.id, id))
+      .returning()
+      .get();
+
+    audit(req.authUser!.name, "ot_completada_firmada", "work_order", id, {
+      signedBy: body.data.signedBy,
+      signedAt: closedAt,
+      cost: body.data.cost ?? null,
+      hours: body.data.hours ?? null,
+    });
+    return row;
+  });
+
+  // Cancelar OT
+  app.post("/api/work-orders/:id/cancel", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const body = z.object({ reason: z.string().min(1) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Motivo de cancelación requerido" });
+    const row = db
+      .update(workOrders)
+      .set({ status: "cancelada", resolution: body.data.reason, closedAt: now() })
+      .where(eq(workOrders.id, id))
+      .returning()
+      .get();
+    audit(req.authUser!.name, "ot_cancelada", "work_order", id, { reason: body.data.reason });
     return row;
   });
 }

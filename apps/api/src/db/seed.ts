@@ -1,6 +1,23 @@
 import bcrypt from "bcryptjs";
 import { db, now, addDays } from "./client.ts";
-import { users, equipment, workOrders, serviceRequests, pmSchedules, testResults, calibrationInstruments, calibrationEvents, notifications, appSettings } from "./schema.ts";
+import {
+  users,
+  equipment,
+  workOrders,
+  serviceRequests,
+  pmSchedules,
+  testResults,
+  calibrationInstruments,
+  calibrationEvents,
+  notifications,
+  appSettings,
+  woChecklistItems,
+  testTemplates,
+  parts,
+  partUsages,
+  contracts,
+  auditLog,
+} from "./schema.ts";
 import { sql } from "drizzle-orm";
 
 async function seed() {
@@ -13,6 +30,15 @@ async function seed() {
 
   const t = now();
   const pass = (p: string) => bcrypt.hashSync(p, 10);
+  // Firma de ejemplo (trazo SVG en data URL) para los registros demo
+  const SIG_DATA_URL =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='300' height='90'>" +
+        "<path d='M18,65 C34,28 48,20 66,52 S86,74 104,46 S124,22 146,58 S172,76 196,44 S228,24 258,62 S276,60 284,38' " +
+        "stroke='%23475569' stroke-width='2.6' fill='none' stroke-linecap='round'/>" +
+        "</svg>"
+    );
   const [admin, tec, enf] = db
     .insert(users)
     .values([
@@ -48,13 +74,26 @@ async function seed() {
 
   const start = addDays(t, -120);
 
-  db.insert(workOrders).values([
+  const wos = db.insert(workOrders).values([
     { equipmentId: eqs[3].id, type: "correctiva", status: "en_curso", priority: "alta", assignedTo: "Luis Técnico", openedBy: "Ana Admin", description: "Fallo de placa de gas — sustitución de electroválvula", resolution: null, cost: 420, hours: 6, source: "manual", createdAt: addDays(start, 2), closedAt: null },
     { equipmentId: eqs[5].id, type: "correctiva", status: "pendiente", priority: "alta", assignedTo: null, openedBy: "Ana Admin", description: "Alarma de calibración persistente en analizador de gases", resolution: null, cost: null, hours: null, source: "aviso", createdAt: addDays(start, 5), closedAt: null },
-    { equipmentId: eqs[0].id, type: "preventiva", status: "completada", priority: "media", assignedTo: "Luis Técnico", openedBy: "Sistema PM", description: "PM semestral: seguridad eléctrica + funcional", resolution: "Aprobado. Sin anomalías.", cost: 60, hours: 2, source: "pm", createdAt: addDays(start, 30), closedAt: addDays(start, 30) },
-    { equipmentId: eqs[1].id, type: "inspeccion", status: "completada", priority: "media", assignedTo: "Luis Técnico", openedBy: "Ana Admin", description: "Verificación: carga de batería y descarga simulada 200J", resolution: "Batería ok, energía 204J ±2%.", cost: 0, hours: 1.5, source: "manual", createdAt: addDays(start, 45), closedAt: addDays(start, 45) },
-    { equipmentId: eqs[2].id, type: "correctiva", status: "completada", priority: "media", assignedTo: "Luis Técnico", openedBy: "Marta Enfermería", description: "Alarma de oclusión falsa — retirada de suciedad en cámara", resolution: "Limpieza de sensor de presión.", cost: 0, hours: 1, source: "aviso", createdAt: addDays(start, 60), closedAt: addDays(start, 60) },
+    { equipmentId: eqs[0].id, type: "preventiva", status: "completada", priority: "media", assignedTo: "Luis Técnico", openedBy: "Sistema PM", description: "PM semestral: seguridad eléctrica + funcional", resolution: "Aprobado. Sin anomalías.", cost: 60, hours: 2, source: "pm", createdAt: addDays(start, 30), closedAt: addDays(start, 30), signedBy: "Luis Técnico", signedAt: addDays(start, 30), signatureUrl: SIG_DATA_URL },
+    { equipmentId: eqs[1].id, type: "inspeccion", status: "completada", priority: "media", assignedTo: "Luis Técnico", openedBy: "Ana Admin", description: "Verificación: carga de batería y descarga simulada 200J", resolution: "Batería ok, energía 204J ±2%.", cost: 0, hours: 1.5, source: "manual", createdAt: addDays(start, 45), closedAt: addDays(start, 45), signedBy: "Luis Técnico", signedAt: addDays(start, 45), signatureUrl: SIG_DATA_URL },
+    { equipmentId: eqs[2].id, type: "correctiva", status: "completada", priority: "media", assignedTo: "Luis Técnico", openedBy: "Marta Enfermería", description: "Alarma de oclusión falsa — retirada de suciedad en cámara", resolution: "Limpieza de sensor de presión.", cost: 0, hours: 1, source: "aviso", createdAt: addDays(start, 60), closedAt: addDays(start, 60), signedBy: "Luis Técnico", signedAt: addDays(start, 60), signatureUrl: SIG_DATA_URL },
     { equipmentId: eqs[8].id, type: "preventiva", status: "en_espera_pieza", priority: "baja", assignedTo: "Luis Técnico", openedBy: "Sistema PM", description: "PM anual: revisión de sonda y calibración de consola", resolution: null, cost: null, hours: null, source: "pm", createdAt: addDays(start, 20), closedAt: null },
+  ]).returning().all();
+
+  // Checklist para las OTs abiertas (PM/ejecución)
+  db.insert(woChecklistItems).values([
+    // OT ventilador en curso
+    { workOrderId: wos[0].id, label: "Cortar suministro de gas", done: true, note: null },
+    { workOrderId: wos[0].id, label: "Sustituir electroválvula", done: true, note: "Ref. 80210" },
+    { workOrderId: wos[0].id, label: "Prueba de fugas del circuito", done: false, note: null },
+    { workOrderId: wos[0].id, label: "Verificación funcional y calibración de sensores", done: false, note: null },
+    // OT ecógrafo en espera de pieza
+    { workOrderId: wos[5].id, label: "Revisar sonda abdominal C5-1", done: false, note: null },
+    { workOrderId: wos[5].id, label: "Calibrar consola y monitor", done: false, note: null },
+    { workOrderId: wos[5].id, label: "Sustituir filtros de ventilación", done: false, note: null },
   ]).run();
 
   db.insert(serviceRequests).values([
@@ -125,6 +164,121 @@ async function seed() {
     .values({ key: "smtp", value: JSON.stringify({ host: "", port: 587, user: "", pass: "", from: "", secure: false }) })
     .onConflictDoNothing()
     .run();
+
+  // ── Plantillas de verificación IEC/EN 62353 por familia ──────────
+  db.insert(testTemplates).values([
+    {
+      name: "Monitor multiparamétrico", category: "Monitorización", description: "Verificación periódica de seguridad eléctrica y funcional",
+      checks: [
+        { label: "Resistencia de tierra (conductor PE)", method: "tierra", unit: "Ω", limit: 0.2, direction: "max" },
+        { label: "Corriente de fuga de equipo (fuga directa)", method: "fuga_directa", unit: "µA", limit: 500, direction: "max" },
+        { label: "Corriente de fuga diferencial", method: "fuga_diferencial", unit: "µA", limit: 500, direction: "max" },
+        { label: "Aislamiento red ↔ parte aplicada", method: "aislamiento", unit: "MΩ", limit: 2, direction: "min" },
+        { label: "Verificación funcional ECG/SpO2/NIBP", method: "funcional", unit: null, limit: null, direction: "max" },
+        { label: "Inspección visual y estado de cables", method: "visual", unit: null, limit: null, direction: "max" },
+      ],
+      createdAt: t,
+    },
+    {
+      name: "Desfibrilador", category: "Resucitación", description: "Verificación de seguridad y energía de descarga",
+      checks: [
+        { label: "Resistencia de tierra", method: "tierra", unit: "Ω", limit: 0.2, direction: "max" },
+        { label: "Corriente de fuga de equipo", method: "fuga_directa", unit: "µA", limit: 500, direction: "max" },
+        { label: "Aislamiento red ↔ parte aplicada", method: "aislamiento", unit: "MΩ", limit: 2, direction: "min" },
+        { label: "Descarga simulada 200 J (±15%)", method: "funcional", unit: "J", limit: 230, direction: "max" },
+        { label: "Descarga simulada 360 J (±15%)", method: "funcional", unit: "J", limit: 414, direction: "max" },
+        { label: "Electrodos y fechas de caducidad", method: "visual", unit: null, limit: null, direction: "max" },
+      ],
+      createdAt: t,
+    },
+    {
+      name: "Bomba de infusión", category: "Infusión", description: "Precisión de flujo y alarmas",
+      checks: [
+        { label: "Resistencia de tierra", method: "tierra", unit: "Ω", limit: 0.2, direction: "max" },
+        { label: "Corriente de fuga de equipo", method: "fuga_directa", unit: "µA", limit: 500, direction: "max" },
+        { label: "Precisión de flujo (±5%)", method: "funcional", unit: "%", limit: 5, direction: "max" },
+        { label: "Alarma de oclusión", method: "funcional", unit: null, limit: null, direction: "max" },
+        { label: "Alarmas de batería y aire", method: "funcional", unit: null, limit: null, direction: "max" },
+        { label: "Inspección visual", method: "visual", unit: null, limit: null, direction: "max" },
+      ],
+      createdAt: t,
+    },
+    {
+      name: "Ventilador mecánico", category: "Soporte respiratorio", description: "Seguridad eléctrica y funcionamiento respiratorio",
+      checks: [
+        { label: "Resistencia de tierra", method: "tierra", unit: "Ω", limit: 0.2, direction: "max" },
+        { label: "Corriente de fuga de equipo", method: "fuga_directa", unit: "µA", limit: 500, direction: "max" },
+        { label: "Aislamiento red ↔ parte aplicada", method: "aislamiento", unit: "MΩ", limit: 2, direction: "min" },
+        { label: "Volumen tidal y alarmas de presión", method: "funcional", unit: null, limit: null, direction: "max" },
+        { label: "Batería interna y cargador", method: "funcional", unit: null, limit: null, direction: "max" },
+        { label: "Inspección visual de circuito", method: "visual", unit: null, limit: null, direction: "max" },
+      ],
+      createdAt: t,
+    },
+    {
+      name: "Electrocardiógrafo", category: "Cardiología", description: "Seguridad y calidad de señal ECG",
+      checks: [
+        { label: "Resistencia de tierra", method: "tierra", unit: "Ω", limit: 0.2, direction: "max" },
+        { label: "Corriente de fuga de equipo", method: "fuga_directa", unit: "µA", limit: 500, direction: "max" },
+        { label: "Aislamiento red ↔ parte aplicada", method: "aislamiento", unit: "MΩ", limit: 2, direction: "min" },
+        { label: "Verificación de señal ECG (simulador)", method: "funcional", unit: null, limit: null, direction: "max" },
+        { label: "Impresora de trazado", method: "funcional", unit: null, limit: null, direction: "max" },
+      ],
+      createdAt: t,
+    },
+    {
+      name: "Bisturí eléctrico", category: "Quirófano", description: "Seguridad eléctrica y potencia de corte/coagulación",
+      checks: [
+        { label: "Resistencia de tierra", method: "tierra", unit: "Ω", limit: 0.2, direction: "max" },
+        { label: "Corriente de fuga de equipo", method: "fuga_directa", unit: "µA", limit: 500, direction: "max" },
+        { label: "Fuga del paciente (HF)", method: "fuga_paciente", unit: "µA", limit: 100, direction: "max" },
+        { label: "Aislamiento red ↔ parte aplicada", method: "aislamiento", unit: "MΩ", limit: 2, direction: "min" },
+        { label: "Modo corte/coagulación (carga)", method: "funcional", unit: "W", limit: null, direction: "max" },
+        { label: "Placa neutra y cable de retorno", method: "visual", unit: null, limit: null, direction: "max" },
+      ],
+      createdAt: t,
+    },
+  ]).run();
+  console.log("📋 6 plantillas 62353 sembradas");
+
+  // ── Stock de repuestos ───────────────────────────────────────────
+  const partRows = db
+    .insert(parts)
+    .values([
+      { name: "Batería monitor MX450", partNumber: "45XL001", category: "Baterías", stock: 2, minStock: 3, unitCost: 210, unit: "ud", location: "Taller A3", notes: "Compat. IntelliVue MX450", createdAt: t },
+      { name: "Sensor de SpO2 Masimo", partNumber: "MAS-LNCS", category: "Sensores", stock: 12, minStock: 5, unitCost: 95, unit: "ud", location: "Almacén 1", notes: null, createdAt: t },
+      { name: "Electrodos de desfibrilación (pediátricos)", partNumber: "ZOL-8900", category: "Electrodos", stock: 4, minStock: 6, unitCost: 18, unit: "par", location: "Almacén 1", notes: null, createdAt: t },
+      { name: "Electroválvula de gas ventilador", partNumber: "DRA-84-21", category: "Componentes", stock: 0, minStock: 1, unitCost: 340, unit: "ud", location: "Taller A2", notes: "Pedido pendiente al proveedor", createdAt: t },
+      { name: "Cable de paciente ECG (5 derivaciones)", partNumber: "GE-MAC-5L", category: "Cables", stock: 9, minStock: 4, unitCost: 65, unit: "ud", location: "Almacén 1", notes: null, createdAt: t },
+      { name: "Sonda ecográfica abdominal C5-1", partNumber: "C5-1", category: "Sondas", stock: 1, minStock: 1, unitCost: 2400, unit: "ud", location: "Taller A1", notes: "Bajo pedido especial", createdAt: t },
+      { name: "Papel térmico ECG 210mm", partNumber: "PAP-210", category: "Consumibles", stock: 40, minStock: 10, unitCost: 3.5, unit: "rollo", location: "Almacén 2", notes: null, createdAt: t },
+      { name: "Filtro de ventilación ecógrafo", partNumber: "CAN-AIR-F", category: "Filtros", stock: 2, minStock: 3, unitCost: 28, unit: "ud", location: "Almacén 2", notes: null, createdAt: t },
+    ])
+    .returning()
+    .all();
+
+  db.insert(partUsages).values([
+    { partId: partRows[3].id, workOrderId: wos[0].id, equipmentId: eqs[3].id, qty: 1, operator: "Luis Técnico", note: "Sustitución en OT ventilador", usedAt: addDays(start, 4) },
+    { partId: partRows[5].id, workOrderId: wos[5].id, equipmentId: eqs[8].id, qty: 1, operator: "Luis Técnico", note: "Pedida para PM ecógrafo", usedAt: addDays(start, 6) },
+  ]).run();
+  console.log(`🔧 ${partRows.length} repuestos sembrados`);
+
+  // ── Contratos y garantías ────────────────────────────────────────
+  db.insert(contracts).values([
+    { supplier: "Philips Health Service", type: "mantenimiento", equipmentId: null, description: "Contrato integral del parque de monitorización", startDate: "2025-01-01", endDate: addDays(t, 25), annualCost: 45000, notes: "Incluye 4 visitas preventivas", createdAt: t },
+    { supplier: "ZOLL Iberia", type: "garantia", equipmentId: eqs[1].id, description: "Garantía ampliada desfibriladores R Series", startDate: "2024-11-02", endDate: addDays(t, 300), annualCost: 3200, notes: null, createdAt: t },
+    { supplier: "Cromasa (gases medicinales)", type: "servicio", equipmentId: eqs[3].id, description: "Soporte técnico de ventilación Dräger", startDate: "2025-03-01", endDate: addDays(t, 80), annualCost: 12000, notes: null, createdAt: t },
+  ]).run();
+  console.log("📄 3 contratos sembrados");
+
+  // ── Log de auditoría demo ────────────────────────────────────────
+  db.insert(auditLog).values([
+    { actor: "Ana Admin", action: "equipo_creado", entityType: "equipment", entityId: eqs[0].id, details: JSON.stringify({ name: "Monitor multiparamétrico", inventoryNo: "HM-0001" }), createdAt: addDays(t, -120) },
+    { actor: "Luis Técnico", action: "ot_completada_firmada", entityType: "work_order", entityId: wos[2].id, details: JSON.stringify({ signedBy: "Luis Técnico", cost: 60, hours: 2 }), createdAt: addDays(start, 30) },
+    { actor: "Luis Técnico", action: "repuesto_consumido", entityType: "part", entityId: partRows[3].id, details: JSON.stringify({ qty: 1, workOrderId: wos[0].id, remaining: 0 }), createdAt: addDays(start, 4) },
+    { actor: "Sistema", action: "pm_ejecutado", entityType: "pm_schedule", entityId: 3, details: JSON.stringify({ workOrderId: wos[5].id }), createdAt: addDays(start, 20) },
+  ]).run();
+  console.log("🕵️ 4 entradas de auditoría sembradas");
 
   console.log("✅ Seed completado. Ejecuta `npm run dev` para arrancar.");
 }

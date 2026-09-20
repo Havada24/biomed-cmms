@@ -97,6 +97,9 @@ export const workOrderSchema = z.object({
   source: z.enum(["manual", "pm", "aviso"]),
   createdAt: z.string(),
   closedAt: z.string().nullable(),
+  signedBy: z.string().nullable(),
+  signedAt: z.string().nullable(),
+  signatureUrl: z.string().nullable(),
 });
 export type WorkOrder = z.infer<typeof workOrderSchema>;
 
@@ -107,9 +110,27 @@ export const workOrderInputSchema = workOrderSchema
     openedBy: true,
     createdAt: true,
     closedAt: true,
+    signedBy: true,
+    signedAt: true,
+    signatureUrl: true,
   })
   .partial({ status: true, priority: true });
 export type WorkOrderInput = z.infer<typeof workOrderInputSchema>;
+
+// ── Checklist de órdenes de trabajo ───────────────────────────────
+export const woChecklistItemSchema = z.object({
+  id: z.number().int(),
+  workOrderId: z.number().int(),
+  label: z.string(),
+  done: z.boolean(),
+  note: z.string().nullable(),
+});
+export type WoChecklistItem = z.infer<typeof woChecklistItemSchema>;
+
+export const workOrderDetailSchema = workOrderSchema.extend({
+  checklist: z.array(woChecklistItemSchema),
+});
+export type WorkOrderDetail = z.infer<typeof workOrderDetailSchema>;
 
 // ── Avisos de avería (enfermería) ─────────────────────────────────
 export const serviceRequestSchema = z.object({
@@ -157,6 +178,7 @@ export const TEST_METHOD = [
   "tierra",
   "fuga_directa",
   "fuga_diferencial",
+  "fuga_paciente",
   "aislamiento",
   "funcional",
   "visual",
@@ -290,6 +312,9 @@ export const alertsSchema = z.object({
   calProximos: z.array(alertItemSchema),
   avisosAbiertos: z.array(alertItemSchema),
   otAbiertas: z.array(alertItemSchema),
+  partsBajoMinimo: z.array(alertItemSchema),
+  garantiasVencidas: z.array(alertItemSchema),
+  contratosProximos: z.array(alertItemSchema),
   counts: z.object({
     pmVencidos: z.number().int(),
     pmProximos: z.number().int(),
@@ -297,6 +322,9 @@ export const alertsSchema = z.object({
     calProximos: z.number().int(),
     avisosAbiertos: z.number().int(),
     otAbiertas: z.number().int(),
+    partsBajoMinimo: z.number().int(),
+    garantiasVencidas: z.number().int(),
+    contratosProximos: z.number().int(),
   }),
 });
 export type Alerts = z.infer<typeof alertsSchema>;
@@ -380,6 +408,122 @@ export const reportsSchema = z.object({
   }),
 });
 export type Reports = z.infer<typeof reportsSchema>;
+
+// ── Auditoría ─────────────────────────────────────────────────────
+export const auditLogSchema = z.object({
+  id: z.number().int(),
+  actor: z.string(),
+  action: z.string(),
+  entityType: z.string().nullable(),
+  entityId: z.number().int().nullable(),
+  details: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AuditLog = z.infer<typeof auditLogSchema>;
+
+// ── Plantillas de verificación 62353 ──────────────────────────────
+export const testTemplateChecksSchema = z.object({
+  label: z.string(),
+  method: z.enum(TEST_METHOD),
+  unit: z.string().nullable(),
+  limit: z.number().nullable(),
+  direction: z.enum(["max", "min"]).default("max"),
+});
+export type TestTemplateCheck = z.infer<typeof testTemplateChecksSchema>;
+
+export const testTemplateSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  category: z.string(),
+  description: z.string().nullable(),
+  checks: z.array(testTemplateChecksSchema),
+  createdAt: z.string(),
+});
+export type TestTemplate = z.infer<typeof testTemplateSchema>;
+
+export const testTemplateInputSchema = testTemplateSchema.omit({ id: true, createdAt: true });
+export type TestTemplateInput = z.infer<typeof testTemplateInputSchema>;
+
+// Lote de resultados procedentes de una plantilla
+export const testTemplateRunRow = testResultInputSchema.extend({
+  label: z.string(),
+  direction: z.enum(["max", "min"]).default("max"),
+  notes: z.string().nullable().optional(),
+});
+export type TestTemplateRunRow = z.infer<typeof testTemplateRunRow>;
+
+// ── Repuestos (stock) ─────────────────────────────────────────────
+export const partSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  partNumber: z.string().nullable(),
+  category: z.string(),
+  stock: z.number().int().nonnegative(),
+  minStock: z.number().int().nonnegative(),
+  unitCost: z.number().nonnegative().nullable(),
+  unit: z.string(),
+  location: z.string().nullable(),
+  notes: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Part = z.infer<typeof partSchema>;
+
+export const partInputSchema = partSchema.omit({ id: true, createdAt: true });
+export type PartInput = z.infer<typeof partInputSchema>;
+
+export const partUsageSchema = z.object({
+  id: z.number().int(),
+  partId: z.number().int(),
+  partName: z.string(),
+  workOrderId: z.number().int().nullable(),
+  equipmentId: z.number().int().nullable(),
+  qty: z.number().int().positive(),
+  operator: z.string(),
+  note: z.string().nullable(),
+  usedAt: z.string(),
+});
+export type PartUsage = z.infer<typeof partUsageSchema>;
+
+// ── Contratos y garantías ─────────────────────────────────────────
+export const CONTRACT_TYPES = ["mantenimiento", "garantia", "servicio"] as const;
+export type ContractType = (typeof CONTRACT_TYPES)[number];
+
+export const contractSchema = z.object({
+  id: z.number().int(),
+  supplier: z.string(),
+  type: z.enum(CONTRACT_TYPES),
+  equipmentId: z.number().int().nullable(),
+  equipmentName: z.string().nullable(),
+  description: z.string().nullable(),
+  startDate: z.string().nullable(),
+  endDate: z.string().nullable(),
+  annualCost: z.number().nonnegative().nullable(),
+  notes: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Contract = z.infer<typeof contractSchema>;
+
+export const contractInputSchema = contractSchema.omit({
+  id: true,
+  equipmentName: true,
+  createdAt: true,
+});
+export type ContractInput = z.infer<typeof contractInputSchema>;
+
+// ── Certificados (PDF firmados) ───────────────────────────────────
+export const CERTIFICATE_TYPES = ["verificacion", "calibracion"] as const;
+export type CertificateType = (typeof CERTIFICATE_TYPES)[number];
+
+export const certificateSchema = z.object({
+  id: z.number().int(),
+  type: z.enum(CERTIFICATE_TYPES),
+  refId: z.number().int(),
+  signer: z.string(),
+  url: z.string(),
+  size: z.number().int(),
+  createdAt: z.string(),
+});
+export type Certificate = z.infer<typeof certificateSchema>;
 
 // ── Dashboard ─────────────────────────────────────────────────────
 export const dashboardSchema = z.object({

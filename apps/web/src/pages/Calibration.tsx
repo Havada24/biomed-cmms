@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Award, CalendarClock, Plus } from "lucide-react";
+import { Award, CalendarClock, FileText, Plus } from "lucide-react";
 import type { CalibrationEvent, CalibrationInstrument } from "@biomed/shared";
 import { apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
 import {
   Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader,
 } from "../components/ui";
+import CertificateModal from "../components/CertificateModal";
+import { calibrationCertificate } from "../utils/pdf";
 
 type InstWithState = CalibrationInstrument & { state: "al_dia" | "proximo" | "vencido" };
 const iconByState = { al_dia: "🟢", proximo: "🟡", vencido: "🔴" };
@@ -24,6 +26,7 @@ export default function Calibration() {
   const [createOpen, setCreateOpen] = useState(false);
   const [registerInst, setRegisterInst] = useState<InstWithState | null>(null);
   const [eventsInst, setEventsInst] = useState<CalibrationInstrument | null>(null);
+  const [certFor, setCertFor] = useState<{ instrument: CalibrationInstrument; event: CalibrationEvent } | null>(null);
 
   const { data: instruments, isLoading } = useQuery({
     queryKey: ["calibration"],
@@ -139,6 +142,7 @@ export default function Calibration() {
                 <th className="px-3 py-2">Laboratorio</th>
                 <th className="px-3 py-2">Vence</th>
                 <th className="px-3 py-2">Resultado</th>
+                {canEdit && <th className="px-3 py-2 text-right">Certificado PDF</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -156,12 +160,34 @@ export default function Calibration() {
                       {e.result === "ok" ? "Conforme" : "No conforme"}
                     </Badge>
                   </td>
+                  {canEdit && (
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        onClick={() => setCertFor({ instrument: eventsInst!, event: e })}
+                        className="rounded-lg border border-emerald-300 px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50"
+                      >
+                        <FileText size={13} className="mr-1 inline" /> Certificado
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </Modal>
+
+      {certFor && (
+        <CertificateModal
+          type="calibracion"
+          refId={certFor.event.id}
+          title={`Certificado de calibración — ${certFor.instrument.name}`}
+          build={({ signer, signatureUrl }) =>
+            calibrationCertificate({ instrument: certFor!.instrument, event: certFor!.event, signer, signatureUrl })
+          }
+          onClose={() => setCertFor(null)}
+        />
+      )}
     </div>
   );
 }

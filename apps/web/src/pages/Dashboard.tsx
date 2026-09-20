@@ -77,12 +77,17 @@ export default function Dashboard() {
       </div>
 
       {/* Panel de hoy: cola de trabajo priorizada */}
-      {alerts && (alerts.counts.pmVencidos + alerts.counts.calVencidos + alerts.counts.avisosAbiertos + alerts.counts.pmProximos + alerts.counts.calProximos) > 0 && (
+      {alerts && (alerts.counts.pmVencidos + alerts.counts.calVencidos + alerts.counts.avisosAbiertos + alerts.counts.pmProximos + alerts.counts.calProximos + alerts.counts.partsBajoMinimo + alerts.counts.garantiasVencidas + alerts.counts.contratosProximos) > 0 && (
         <Card title="📌 Panel de hoy — pendientes">
           <div className="grid gap-6 lg:grid-cols-3">
             <AlertList title="PM vencidos" items={alerts.pmVencidos} to="/pm" tone="rose" />
             <AlertList title="Calibraciones (ve/7/30 días)" items={[...alerts.calVencidos, ...alerts.calProximos]} to="/calibracion" tone="amber" />
             <AlertList title="Avisos abiertos" items={alerts.avisosAbiertos} to="/avisos" tone="indigo" />
+          </div>
+          <div className="mt-4 grid gap-6 lg:grid-cols-3">
+            <AlertList title="OTs abiertas" items={alerts.otAbiertas} to="/ordenes" tone="indigo" />
+            <AlertList title="Repuestos bajo mínimo" items={alerts.partsBajoMinimo} to="/repuestos" tone="rose" />
+            <AlertList title="Garantías vencidas / contratos a vencer" items={[...alerts.garantiasVencidas, ...alerts.contratosProximos]} to="/equipos" tone="amber" />
           </div>
         </Card>
       )}

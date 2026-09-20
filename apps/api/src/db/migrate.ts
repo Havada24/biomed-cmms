@@ -1,5 +1,13 @@
 import { sqlite } from "./client.ts";
 
+function addColumnIfMissing(table: string, column: string, ddl: string) {
+  const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+    console.log(`   + columna ${table}.${column}`);
+  }
+}
+
 const ddl = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,7 +52,17 @@ CREATE TABLE IF NOT EXISTS work_orders (
   hours REAL,
   source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','pm','aviso')),
   created_at TEXT NOT NULL,
-  closed_at TEXT
+  closed_at TEXT,
+  signed_by TEXT,
+  signed_at TEXT,
+  signature_url TEXT
+);
+CREATE TABLE IF NOT EXISTS wo_checklist_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_order_id INTEGER NOT NULL REFERENCES work_orders(id),
+  label TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0,
+  note TEXT
 );
 CREATE TABLE IF NOT EXISTS service_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,7 +89,7 @@ CREATE TABLE IF NOT EXISTS test_results (
   tester_brand TEXT NOT NULL,
   tester_model TEXT NOT NULL,
   standard TEXT NOT NULL DEFAULT 'IEC/EN 62353',
-  method TEXT NOT NULL CHECK (method IN ('tierra','fuga_directa','fuga_diferencial','aislamiento','funcional','visual','otros')),
+  method TEXT NOT NULL CHECK (method IN ('tierra','fuga_directa','fuga_diferencial','fuga_paciente','aislamiento','funcional','visual','otros')),
   value REAL,
   unit TEXT,
   "limit" REAL,
@@ -133,7 +151,74 @@ CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT,
+  entity_id INTEGER,
+  details TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS test_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  description TEXT,
+  checks TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS parts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  part_number TEXT,
+  category TEXT NOT NULL,
+  stock INTEGER NOT NULL DEFAULT 0,
+  min_stock INTEGER NOT NULL DEFAULT 0,
+  unit_cost REAL,
+  unit TEXT NOT NULL,
+  location TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS part_usages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  part_id INTEGER NOT NULL REFERENCES parts(id),
+  work_order_id INTEGER,
+  equipment_id INTEGER,
+  qty INTEGER NOT NULL,
+  operator TEXT NOT NULL,
+  note TEXT,
+  used_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS contracts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplier TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('mantenimiento','garantia','servicio')),
+  equipment_id INTEGER,
+  description TEXT,
+  start_date TEXT,
+  end_date TEXT,
+  annual_cost REAL,
+  notes TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS certificates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL CHECK (type IN ('verificacion','calibracion')),
+  ref_id INTEGER NOT NULL,
+  signer TEXT NOT NULL,
+  stored_name TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
 `;
 
 sqlite.exec(ddl);
+
+// Actualizaciones in-situ para bases ya existentes
+addColumnIfMissing("work_orders", "signed_by", "signed_by TEXT");
+addColumnIfMissing("work_orders", "signed_at", "signed_at TEXT");
+addColumnIfMissing("work_orders", "signature_url", "signature_url TEXT");
 console.log("✅ Esquema SQLite creado/actualizado en data/biomed.db");
