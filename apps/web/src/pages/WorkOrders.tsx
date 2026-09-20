@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, Download } from "lucide-react";
 import type { Equipment, WorkOrder } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, humanize, inputCls, Modal, PageHeader } from "../components/ui";
 import { WORK_ORDER_STATUS } from "@biomed/shared";
+import { downloadCsv } from "../utils/csv";
 
 export default function WorkOrders() {
   const { hasRole } = useAuth();
@@ -33,12 +34,30 @@ export default function WorkOrders() {
 
   const filtered = wos?.filter((w) => !filter || w.status === filter || w.type === filter);
 
+  function exportCsv() {
+    if (!wos) return;
+    downloadCsv(
+      "ordenes-trabajo-biomed.csv",
+      ["Equipo", "Tipo", "Estado", "Prioridad", "Apertura", "Cierre", "Abierta por", "Asignada a", "Descripción", "Resolución", "Coste", "Horas", "Origen"],
+      wos.map((w) => [w.equipmentName, w.type, w.status, w.priority, w.createdAt, w.closedAt, w.openedBy, w.assignedTo, w.description, w.resolution, w.cost, w.hours, w.source])
+    );
+  }
+
   return (
     <div>
       <PageHeader
         title="Órdenes de trabajo"
         subtitle="Correctivas, preventivas e inspecciones sobre el parque biomédico."
-        actions={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nueva OT</Button>}
+        actions={
+          <div className="flex gap-2">
+            {wos && wos.length > 0 && (
+              <Button variant="secondary" onClick={exportCsv}>
+                <Download size={15} /> Exportar CSV
+              </Button>
+            )}
+            {canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nueva OT</Button>}
+          </div>
+        }
       />
 
       <div className="mb-4 flex gap-2">

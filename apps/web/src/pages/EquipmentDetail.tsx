@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import QRCode from "react-qr-code";
-import { Pencil, Printer, QrCode, Trash2 } from "lucide-react";
+import { Pencil, Printer, QrCode, FileText, Trash2 } from "lucide-react";
 import type { Equipment, WorkOrder } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
@@ -176,6 +176,9 @@ export default function EquipmentDetail() {
             <Card title="Acciones">
               <div className="flex flex-col gap-2">
                 <Button onClick={() => setWoOpen(true)}>Nueva orden de trabajo</Button>
+                <Link to={`/equipos/${e.id}/informe`}>
+                  <Button variant="secondary" className="w-full justify-center"><FileText size={15} /> Expediente imprimible</Button>
+                </Link>
                 <Link to={`/avisos?equipo=${e.id}`}><Button variant="secondary" className="w-full justify-center">Ver avisos del equipo</Button></Link>
               </div>
             </Card>

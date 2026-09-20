@@ -203,6 +203,78 @@ export const testImportRow = z.object({
 });
 export type TestImportRow = z.infer<typeof testImportRow>;
 
+// ── Calibración de instrumentos de test (ISO/IEC 17025) ────────────
+export const calibrationInstrumentSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  brand: z.string(),
+  model: z.string(),
+  serial: z.string(),
+  category: z.string(),
+  location: z.string(),
+  intervalDays: z.number().int().positive(),
+  lastCalibrated: z.string().nullable(),
+  nextDue: z.string(),
+  certificateNo: z.string().nullable(),
+  accredited: z.boolean(),
+  certLab: z.string().nullable(),
+  notes: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type CalibrationInstrument = z.infer<typeof calibrationInstrumentSchema>;
+
+export const calibrationInstrumentInputSchema = calibrationInstrumentSchema.omit({
+  id: true,
+  lastCalibrated: true,
+  nextDue: true,
+  certificateNo: true,
+  createdAt: true,
+});
+export type CalibrationInstrumentInput = z.infer<typeof calibrationInstrumentInputSchema>;
+
+export const calibrationEventSchema = z.object({
+  id: z.number().int(),
+  instrumentId: z.number().int(),
+  instrumentName: z.string(),
+  calibratedAt: z.string(),
+  dueDate: z.string(),
+  certificateNo: z.string(),
+  result: z.enum(["ok", "no_ok"]),
+  accredited: z.boolean(),
+  labName: z.string(),
+  notes: z.string().nullable(),
+  operator: z.string(),
+});
+export type CalibrationEvent = z.infer<typeof calibrationEventSchema>;
+
+export const calibrationRegisterSchema = z.object({
+  instrumentId: z.number().int(),
+  calibratedAt: z.string(),
+  certificateNo: z.string().min(3),
+  result: z.enum(["ok", "no_ok"]),
+  accredited: z.boolean(),
+  labName: z.string().min(2),
+  notes: z.string().nullable().optional(),
+  operator: z.string().min(2),
+});
+export type CalibrationRegister = z.infer<typeof calibrationRegisterSchema>;
+
+// ── Informe / expediente del equipo ────────────────────────────────
+export const equipmentReportSchema = z.object({
+  equipment: equipmentSchema,
+  pm: z.array(pmScheduleSchema),
+  workOrders: z.array(workOrderSchema),
+  tests: z.array(testResultSchema),
+  requests: z.array(serviceRequestSchema),
+  totals: z.object({
+    cost: z.number(),
+    hours: z.number(),
+    lastWorkAt: z.string().nullable(),
+    nextPmDue: z.string().nullable(),
+  }),
+});
+export type EquipmentReport = z.infer<typeof equipmentReportSchema>;
+
 // ── Dashboard ─────────────────────────────────────────────────────
 export const dashboardSchema = z.object({
   equipment: z.object({
@@ -217,6 +289,7 @@ export const dashboardSchema = z.object({
     completadasMes: z.number().int(),
     mttrHoras: z.number(),
     mtbfDias: z.number(),
+    costeMedio: z.number(),
   }),
   pm: z.object({
     cumplimiento: z.number(),

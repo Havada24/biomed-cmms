@@ -8,6 +8,8 @@ import WorkOrders from "./pages/WorkOrders";
 import PM from "./pages/PM";
 import Requests from "./pages/Requests";
 import Tests from "./pages/Tests";
+import Calibration from "./pages/Calibration";
+import EquipmentReportPage from "./pages/EquipmentReport";
 import AvisoPublico from "./pages/AvisoPublico";
 import Layout from "./components/Layout";
 
@@ -28,10 +30,12 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="equipos" element={<EquipmentList />} />
           <Route path="equipos/:id" element={<EquipmentDetail />} />
+          <Route path="equipos/:id/informe" element={<EquipmentReportPage />} />
           <Route path="ordenes" element={<WorkOrders />} />
           <Route path="pm" element={<PM />} />
           <Route path="avisos" element={<Requests />} />
           <Route path="verificaciones" element={<Tests />} />
+          <Route path="calibracion" element={<Calibration />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

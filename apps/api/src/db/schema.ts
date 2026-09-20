@@ -104,3 +104,36 @@ export const testResults = sqliteTable("test_results", {
   notes: text("notes"),
   operator: text("operator").notNull(),
 });
+
+export const calibrationInstruments = sqliteTable("calibration_instruments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  brand: text("brand").notNull(),
+  model: text("model").notNull(),
+  serial: text("serial").notNull(),
+  category: text("category").notNull(),
+  location: text("location").notNull(),
+  intervalDays: integer("interval_days").notNull(),
+  lastCalibrated: text("last_calibrated"),
+  nextDue: text("next_due").notNull(),
+  certificateNo: text("certificate_no"),
+  accredited: integer("accredited", { mode: "boolean" }).notNull().default(false),
+  certLab: text("cert_lab"),
+  notes: text("notes"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const calibrationEvents = sqliteTable("calibration_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  instrumentId: integer("instrument_id")
+    .notNull()
+    .references(() => calibrationInstruments.id),
+  calibratedAt: text("calibrated_at").notNull(),
+  dueDate: text("due_date").notNull(),
+  certificateNo: text("certificate_no").notNull(),
+  result: text("result", { enum: ["ok", "no_ok"] }).notNull(),
+  accredited: integer("accredited", { mode: "boolean" }).notNull().default(false),
+  labName: text("lab_name").notNull(),
+  notes: text("notes"),
+  operator: text("operator").notNull(),
+});

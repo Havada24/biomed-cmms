@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Download } from "lucide-react";
 import type { Equipment } from "@biomed/shared";
 import { apiGet } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, EmptyState, Field, inputCls, Modal, PageHeader } from "../components/ui";
 import EquipmentForm from "../components/EquipmentForm";
+import { downloadCsv } from "../utils/csv";
 
 export default function EquipmentList() {
   const { hasRole } = useAuth();
@@ -38,12 +39,30 @@ export default function EquipmentList() {
 
   const canEdit = hasRole("admin", "tecnico");
 
+  function exportCsv() {
+    if (!equipment) return;
+    downloadCsv(
+      "inventario-biomed.csv",
+      ["Nombre", "Marca", "Modelo", "Serie", "Inventario", "Categoría", "Riesgo", "Servicio", "Ubicación", "Estado", "GMDN", "UMDNS", "Adquisición", "Garantía"],
+      equipment.map((e) => [e.name, e.brand, e.model, e.serial, e.inventoryNo, e.category, e.riskClass, e.department, e.location, e.status, e.gmdn, e.umdns, e.purchaseDate, e.warrantyUntil])
+    );
+  }
+
   return (
     <div>
       <PageHeader
         title="Inventario de equipos"
         subtitle={`${equipment?.length ?? 0} equipos registrados · ${filtered.length} mostrados`}
-        actions={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo equipo</Button>}
+        actions={
+          <div className="flex gap-2">
+            {equipment && equipment.length > 0 && (
+              <Button variant="secondary" onClick={exportCsv}>
+                <Download size={15} /> Exportar CSV
+              </Button>
+            )}
+            {canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo equipo</Button>}
+          </div>
+        }
       />
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">

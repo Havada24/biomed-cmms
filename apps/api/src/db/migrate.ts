@@ -79,6 +79,35 @@ CREATE TABLE IF NOT EXISTS test_results (
   notes TEXT,
   operator TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS calibration_instruments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  brand TEXT NOT NULL,
+  model TEXT NOT NULL,
+  serial TEXT NOT NULL,
+  category TEXT NOT NULL,
+  location TEXT NOT NULL,
+  interval_days INTEGER NOT NULL,
+  last_calibrated TEXT,
+  next_due TEXT NOT NULL,
+  certificate_no TEXT,
+  accredited INTEGER NOT NULL DEFAULT 0,
+  cert_lab TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS calibration_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  instrument_id INTEGER NOT NULL REFERENCES calibration_instruments(id),
+  calibrated_at TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  certificate_no TEXT NOT NULL,
+  result TEXT NOT NULL CHECK (result IN ('ok','no_ok')),
+  accredited INTEGER NOT NULL DEFAULT 0,
+  lab_name TEXT NOT NULL,
+  notes TEXT,
+  operator TEXT NOT NULL
+);
 `;
 
 sqlite.exec(ddl);

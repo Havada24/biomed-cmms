@@ -9,6 +9,7 @@ import { pmRoutes } from "./routes/pm.ts";
 import { requestRoutes } from "./routes/requests.ts";
 import { testRoutes } from "./routes/tests.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
+import { calibrationRoutes } from "./routes/calibration.ts";
 
 const app = Fastify({ logger: true });
 
@@ -26,6 +27,7 @@ await app.register(pmRoutes);
 await app.register(requestRoutes);
 await app.register(testRoutes);
 await app.register(dashboardRoutes);
+await app.register(calibrationRoutes);
 
 app.get("/api/health", async () => ({ status: "ok", time: new Date().toISOString() }));
 

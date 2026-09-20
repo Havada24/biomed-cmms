@@ -30,6 +30,12 @@ export async function dashboardRoutes(app: FastifyInstance) {
       ? withHours.reduce((acc, w) => acc + (w.hours ?? 0), 0) / withHours.length
       : 0;
 
+    // Coste medio de OT completada
+    const withCost = completadas.filter((w) => w.cost != null);
+    const costeMedio = withCost.length
+      ? Math.round((withCost.reduce((acc, w) => acc + (w.cost ?? 0), 0) / withCost.length) * 100) / 100
+      : 0;
+
     // MTBF (simplificado): media de días entre cierres consecutivos por equipo
     const correctiveClosed = completadas.filter((w) => w.type === "correctiva").sort((a, b) => a.closedAt!.localeCompare(b.closedAt!));
     let mtbfDias = 0;
@@ -56,7 +62,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
     return {
       equipment: { total: eqs.length, operativo: byStatus("operativo"), averiado: byStatus("averiado"), enMantenimiento: byStatus("en_mantenimiento"), porServicio },
-      workOrders: { abiertas: abiertas.length, completadasMes, mttrHoras: Math.round(mttrHoras * 10) / 10, mtbfDias: Math.round(mtbfDias * 10) / 10 },
+      workOrders: { abiertas: abiertas.length, completadasMes, mttrHoras: Math.round(mttrHoras * 10) / 10, mtbfDias: Math.round(mtbfDias * 10) / 10, costeMedio },
       pm: { cumplimiento, alDia, proximo, vencido },
       requests: { abiertos },
     };

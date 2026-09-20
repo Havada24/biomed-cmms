@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { db, now, addDays } from "./client.ts";
-import { users, equipment, workOrders, serviceRequests, pmSchedules, testResults } from "./schema.ts";
+import { users, equipment, workOrders, serviceRequests, pmSchedules, testResults, calibrationInstruments, calibrationEvents } from "./schema.ts";
 import { sql } from "drizzle-orm";
 
 async function seed() {
@@ -77,6 +77,27 @@ async function seed() {
     { equipmentId: eqs[1].id, testedAt: addDays(start, 45), testerBrand: "Fluke", testerModel: "Impulse 7000DP", standard: "IEC/EN 62353", method: "funcional", value: 204, unit: "J", limit: 200, passed: true, notes: "Descarga simulada", operator: "Luis Técnico" },
     { equipmentId: eqs[4].id, testedAt: addDays(start, 10), testerBrand: "Rigel", testerModel: "288+", standard: "IEC/EN 62353", method: "aislamiento", value: 12, unit: "MΩ", limit: 2, passed: true, notes: null, operator: "Luis Técnico" },
   ]).run();
+
+  // Instrumentos de verificación del propio servicio (calibración ISO/IEC 17025)
+  const calInsts = db
+    .insert(calibrationInstruments)
+    .values([
+      { name: "Analizador de seguridad eléctrica", brand: "Rigel", model: "62353+", serial: "R623-4401", category: "Seguridad eléctrica", location: "Taller electromedicina", intervalDays: 365, lastCalibrated: addDays(start, 60), nextDue: addDays(start, 425), certificateNo: "ENAC-2025-1184", accredited: true, certLab: "Applus+ Gometrics", notes: null, createdAt: t },
+      { name: "Simulador de signos vitales", brand: "Fluke", model: "ProSim 8", serial: "PS8-7712", category: "Simulación fisiológica", location: "Taller electromedicina", intervalDays: 365, lastCalibrated: addDays(start, 220), nextDue: addDays(start, 590), certificateNo: "FLK-2025-231", accredited: true, certLab: "Trescal", notes: "Uso interno", createdAt: t },
+      { name: "Analizador de desfibriladores", brand: "Fluke", model: "Impulse 7000DP", serial: "I7-0912", category: "Desfibrilación", location: "Taller electromedicina", intervalDays: 730, lastCalibrated: addDays(start, 5), nextDue: addDays(start, 35), certificateNo: "FLK-2024-889", accredited: false, certLab: "Fabricante", notes: "Próxima calibración próxima", createdAt: t },
+      { name: "Multímetro de referencia", brand: "Keysight", model: "34461A", serial: "3446-22091", category: "Metrología eléctrica", location: "Taller electromedicina", intervalDays: 365, lastCalibrated: addDays(start, 400), nextDue: addDays(start, 20), certificateNo: "ENAC-2024-3321", accredited: true, certLab: "ENAC lab. Madrid", notes: null, createdAt: t },
+    ])
+    .returning()
+    .all();
+
+  db.insert(calibrationEvents).values([
+    { instrumentId: calInsts[0].id, calibratedAt: addDays(start, 60), dueDate: addDays(start, 425), certificateNo: "ENAC-2025-1184", result: "ok", accredited: true, labName: "Applus+ Gometrics", notes: "ET, corrientes de fuga, aislamiento", operator: "Luis Técnico" },
+    { instrumentId: calInsts[1].id, calibratedAt: addDays(start, 220), dueDate: addDays(start, 590), certificateNo: "FLK-2025-231", result: "ok", accredited: true, labName: "Trescal", notes: null, operator: "Luis Técnico" },
+    { instrumentId: calInsts[2].id, calibratedAt: addDays(start, 5), dueDate: addDays(start, 35), certificateNo: "FLK-2024-889", result: "ok", accredited: false, labName: "Fabricante", notes: null, operator: "Luis Técnico" },
+    { instrumentId: calInsts[3].id, calibratedAt: addDays(start, 400), dueDate: addDays(start, 20), certificateNo: "ENAC-2024-3321", result: "ok", accredited: true, labName: "ENAC lab. Madrid", notes: "Magnitudes: V, I, R", operator: "Luis Técnico" },
+  ]).run();
+
+  console.log(`🔬 ${calInsts.length} instrumentos de calibración sembrados`);
 
   console.log("✅ Seed completado. Ejecuta `npm run dev` para arrancar.");
 }

@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { Activity, Bell, ClipboardList, HeartPulse, LayoutDashboard, LogOut, Package, ShieldCheck, TestTubes } from "lucide-react";
+import { Activity, Bell, ClipboardList, Gauge, HeartPulse, LayoutDashboard, LogOut, Package, ShieldCheck, TestTubes } from "lucide-react";
 import { useAuth } from "../auth";
 import { humanize, Badge } from "./ui";
 
@@ -10,6 +10,7 @@ const nav = [
   { to: "/pm", label: "Mantenimiento preventivo", icon: ShieldCheck },
   { to: "/avisos", label: "Avisos de avería", icon: Bell },
   { to: "/verificaciones", label: "Verificaciones IEC 62353", icon: TestTubes },
+  { to: "/calibracion", label: "Calibración 17025", icon: Gauge },
 ];
 
 export default function Layout() {
