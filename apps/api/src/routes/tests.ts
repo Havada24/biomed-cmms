@@ -1,0 +1,79 @@
+import type { FastifyInstance } from "fastify";
+import { and, eq, gte, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db, now } from "../db/client.ts";
+import { equipment, testResults, workOrders } from "../db/schema.ts";
+import { testResultInputSchema, testImportRow } from "@biomed/shared";
+import { requireAuth, requireRole } from "../auth.ts";
+
+export async function testRoutes(app: FastifyInstance) {
+  app.get("/api/tests", { preHandler: requireAuth }, async (req) => {
+    const q = z.object({ equipmentId: z.coerce.number().int().optional() }).parse(req.query);
+    const base = db.select({
+      id: testResults.id,
+      equipmentId: testResults.equipmentId,
+      equipmentName: equipment.name,
+      testedAt: testResults.testedAt,
+      testerBrand: testResults.testerBrand,
+      testerModel: testResults.testerModel,
+      standard: testResults.standard,
+      method: testResults.method,
+      value: testResults.value,
+      unit: testResults.unit,
+      limit: testResults.limit,
+      passed: testResults.passed,
+      notes: testResults.notes,
+      operator: testResults.operator,
+    }).from(testResults).innerJoin(equipment, eq(testResults.equipmentId, equipment.id));
+
+    const rows = q.equipmentId
+      ? base.where(eq(testResults.equipmentId, q.equipmentId)).all()
+      : base.all();
+    return rows.sort((a, b) => b.testedAt.localeCompare(a.testedAt));
+  });
+
+  app.post("/api/tests", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const body = testResultInputSchema.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
+    const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
+    if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+    const row = db.insert(testResults).values(body.data).returning().get();
+    return reply.code(201).send(row);
+  });
+
+  // Importación masiva desde analizador (JSON ya normalizado por el frontend, CSV mapeado)
+  app.post("/api/tests/import", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const body = z.object({ rows: z.array(testImportRow) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
+    const { rows } = body.data;
+
+    const eqIds = [...new Set(rows.map((r) => r.equipmentId))];
+    const valid = new Set(
+      db.select({ id: equipment.id }).from(equipment).where(sql`${equipment.id} IN (${sql.join(eqIds, sql`, `)})`).all().map((r) => r.id)
+    );
+    const skipped = rows.filter((r) => !valid.has(r.equipmentId)).length;
+    const toInsert = rows.filter((r) => valid.has(r.equipmentId));
+
+    // Dividir en lotes razonables
+    const inserted: typeof testResults.$inferSelect[] = [];
+    for (const r of toInsert) {
+      inserted.push(
+        db.insert(testResults).values({
+          equipmentId: r.equipmentId,
+          testedAt: r.testedAt,
+          testerBrand: r.tester.split(" ")[0] || "importado",
+          testerModel: r.tester.split(" ").slice(1).join(" ") || "importado",
+          standard: "IEC/EN 62353",
+          method: r.method,
+          value: r.value,
+          unit: r.unit,
+          limit: r.limit,
+          passed: r.passed,
+          notes: r.notes,
+          operator: r.operator,
+        }).returning().get()
+      );
+    }
+    return { imported: inserted.length, skipped };
+  });
+}

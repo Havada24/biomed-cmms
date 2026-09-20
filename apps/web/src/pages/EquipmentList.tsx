@@ -1,0 +1,118 @@
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { Plus, Search } from "lucide-react";
+import type { Equipment } from "@biomed/shared";
+import { apiGet } from "../api";
+import { useAuth } from "../auth";
+import { Badge, Button, EmptyState, Field, inputCls, Modal, PageHeader } from "../components/ui";
+import EquipmentForm from "../components/EquipmentForm";
+
+export default function EquipmentList() {
+  const { hasRole } = useAuth();
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [risk, setRisk] = useState("");
+  const [dept, setDept] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+
+  const { data: equipment, isLoading } = useQuery({
+    queryKey: ["equipment"],
+    queryFn: () => apiGet<Equipment[]>("/api/equipment"),
+  });
+  const { data: departments } = useQuery({ queryKey: ["departments"], queryFn: () => apiGet<string[]>("/api/equipment/departments") });
+
+  const filtered = useMemo(() => {
+    if (!equipment) return [];
+    const needle = q.toLowerCase();
+    return equipment.filter((e) => {
+      if (status && e.status !== status) return false;
+      if (risk && e.riskClass !== risk) return false;
+      if (dept && e.department !== dept) return false;
+      if (!needle) return true;
+      return [e.name, e.brand, e.model, e.serial, e.inventoryNo, e.department]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(needle));
+    });
+  }, [equipment, q, status, risk, dept]);
+
+  const canEdit = hasRole("admin", "tecnico");
+
+  return (
+    <div>
+      <PageHeader
+        title="Inventario de equipos"
+        subtitle={`${equipment?.length ?? 0} equipos registrados · ${filtered.length} mostrados`}
+        actions={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo equipo</Button>}
+      />
+
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="relative">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input className={`${inputCls} pl-9`} placeholder="Buscar por nombre, marca, serie…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <Field label="Servicio">
+          <select className={inputCls} value={dept} onChange={(e) => setDept(e.target.value)}>
+            <option value="">Todos</option>
+            {departments?.map((d) => <option key={d}>{d}</option>)}
+          </select>
+        </Field>
+        <Field label="Estado">
+          <select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Todos</option>
+            {["operativo", "averiado", "en_mantenimiento", "fuera_de_servicio", "baja"].map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Riesgo">
+          <select className={inputCls} value={risk} onChange={(e) => setRisk(e.target.value)}>
+            <option value="">Todos</option>
+            <option value="alto">Alto</option><option value="medio">Medio</option><option value="bajo">Bajo</option>
+          </select>
+        </Field>
+      </div>
+
+      {isLoading ? (
+        <p className="text-sm text-slate-400">Cargando…</p>
+      ) : filtered.length === 0 ? (
+        <EmptyState message="No hay equipos con esos filtros. Registra el primero." />
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Equipo</th>
+                <th className="px-4 py-3">Marca / Modelo</th>
+                <th className="px-4 py-3">Servicio</th>
+                <th className="px-4 py-3">Riesgo</th>
+                <th className="px-4 py-3">Estado</th>
+                <th className="px-4 py-3">Serie</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.map((e) => (
+                <tr key={e.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-3">
+                    <Link to={`/equipos/${e.id}`} className="font-medium text-blue-700 hover:underline">{e.name}</Link>
+                    <p className="text-xs text-slate-400">{e.category}</p>
+                  </td>
+                  <td className="px-4 py-3 text-slate-600">{e.brand} <span className="text-slate-400">{e.model}</span></td>
+                  <td className="px-4 py-3">
+                    {e.department}
+                    <p className="text-xs text-slate-400">{e.location}</p>
+                  </td>
+                  <td className="px-4 py-3"><Badge status={e.riskClass}>{e.riskClass}</Badge></td>
+                  <td className="px-4 py-3"><Badge status={e.status} /></td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate-500">{e.serial}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo equipo" wide>
+        <EquipmentForm onDone={() => setCreateOpen(false)} />
+      </Modal>
+    </div>
+  );
+}

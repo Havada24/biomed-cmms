@@ -1,0 +1,52 @@
+import type { FastifyInstance } from "fastify";
+import bcrypt from "bcryptjs";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "../db/client.ts";
+import { users } from "../db/schema.ts";
+import { loginRequestSchema } from "@biomed/shared";
+import { now } from "../db/client.ts";
+import { requireAuth } from "../auth.ts";
+
+export async function authRoutes(app: FastifyInstance) {
+  app.post("/api/auth/login", async (req, reply) => {
+    const body = loginRequestSchema.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Email o contraseña no válidos" });
+
+    const { email, password } = body.data;
+    const user = db.select().from(users).where(eq(users.email, email.toLowerCase())).get();
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+      return reply.code(401).send({ error: "Credenciales incorrectas" });
+    }
+    if (!user.active) return reply.code(403).send({ error: "Usuario desactivado" });
+
+    const token = app.jwt.sign(
+      { sub: String(user.id), name: user.name, email: user.email, role: user.role },
+      { expiresIn: "12h" }
+    );
+    return { token, user: { id: user.id, name: user.name, email: user.email, role: user.role, active: true, createdAt: user.createdAt } };
+  });
+
+  app.get("/api/auth/me", { preHandler: requireAuth }, async (req) => req.authUser);
+
+  app.post("/api/auth/register", { preHandler: requireAuth }, async (req, reply) => {
+    if (req.authUser!.role !== "admin") return reply.code(403).send({ error: "Solo admin" });
+    const schema = z.object({
+      name: z.string().min(2),
+      email: z.string().email(),
+      password: z.string().min(6),
+      role: z.enum(["admin", "tecnico", "enfermeria"]),
+    });
+    const body = schema.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
+    const { name, email, password, role } = body.data;
+    const exists = db.select().from(users).where(eq(users.email, email.toLowerCase())).get();
+    if (exists) return reply.code(409).send({ error: "El email ya existe" });
+    const row = db
+      .insert(users)
+      .values({ name, email: email.toLowerCase(), passwordHash: await bcrypt.hash(password, 10), role, active: true, createdAt: now() })
+      .returning()
+      .get();
+    return { id: row.id, name: row.name, email: row.email, role: row.role, active: true, createdAt: row.createdAt };
+  });
+}

@@ -1,0 +1,231 @@
+import { z } from "zod";
+
+// ── Usuarios y roles ──────────────────────────────────────────────
+export const USER_ROLES = ["admin", "tecnico", "enfermeria"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const userSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  email: z.string().email(),
+  role: z.enum(USER_ROLES),
+  active: z.boolean(),
+  createdAt: z.string(),
+});
+export type User = z.infer<typeof userSchema>;
+
+export const loginRequestSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+});
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+// ── Inventario ────────────────────────────────────────────────────
+export const EQUIPMENT_STATUS = [
+  "operativo",
+  "averiado",
+  "en_mantenimiento",
+  "fuera_de_servicio",
+  "baja",
+] as const;
+export type EquipmentStatus = (typeof EQUIPMENT_STATUS)[number];
+
+export const RISK_CLASS = ["alto", "medio", "bajo"] as const;
+export type RiskClass = (typeof RISK_CLASS)[number];
+
+export const equipmentSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  brand: z.string(),
+  model: z.string(),
+  serial: z.string(),
+  inventoryNo: z.string().nullable(),
+  category: z.string(),
+  riskClass: z.enum(RISK_CLASS),
+  status: z.enum(EQUIPMENT_STATUS),
+  department: z.string(),
+  location: z.string(),
+  gmdn: z.string().nullable(),
+  umdns: z.string().nullable(),
+  provider: z.string().nullable(),
+  purchaseDate: z.string().nullable(),
+  warrantyUntil: z.string().nullable(),
+  notes: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Equipment = z.infer<typeof equipmentSchema>;
+
+export const equipmentInputSchema = equipmentSchema.omit({
+  id: true,
+  createdAt: true,
+});
+export type EquipmentInput = z.infer<typeof equipmentInputSchema>;
+
+// ── Órdenes de trabajo ────────────────────────────────────────────
+export const WORK_ORDER_TYPES = [
+  "preventiva",
+  "correctiva",
+  "inspeccion",
+  "instalacion",
+  "retirada",
+] as const;
+export type WorkOrderType = (typeof WORK_ORDER_TYPES)[number];
+
+export const WORK_ORDER_STATUS = [
+  "pendiente",
+  "asignada",
+  "en_curso",
+  "en_espera_pieza",
+  "completada",
+  "cancelada",
+] as const;
+export type WorkOrderStatus = (typeof WORK_ORDER_STATUS)[number];
+
+export const workOrderSchema = z.object({
+  id: z.number().int(),
+  equipmentId: z.number().int(),
+  equipmentName: z.string(),
+  type: z.enum(WORK_ORDER_TYPES),
+  status: z.enum(WORK_ORDER_STATUS),
+  priority: z.enum(["alta", "media", "baja"]),
+  assignedTo: z.string().nullable(),
+  openedBy: z.string(),
+  description: z.string(),
+  resolution: z.string().nullable(),
+  cost: z.number().nonnegative().nullable(),
+  hours: z.number().nonnegative().nullable(),
+  source: z.enum(["manual", "pm", "aviso"]),
+  createdAt: z.string(),
+  closedAt: z.string().nullable(),
+});
+export type WorkOrder = z.infer<typeof workOrderSchema>;
+
+export const workOrderInputSchema = workOrderSchema
+  .omit({
+    id: true,
+    equipmentName: true,
+    openedBy: true,
+    createdAt: true,
+    closedAt: true,
+  })
+  .partial({ status: true, priority: true });
+export type WorkOrderInput = z.infer<typeof workOrderInputSchema>;
+
+// ── Avisos de avería (enfermería) ─────────────────────────────────
+export const serviceRequestSchema = z.object({
+  id: z.number().int(),
+  equipmentId: z.number().int(),
+  equipmentName: z.string(),
+  reportedBy: z.string(),
+  description: z.string(),
+  status: z.enum(["abierto", "convertido", "cerrado"]),
+  workOrderId: z.number().int().nullable(),
+  createdAt: z.string(),
+});
+export type ServiceRequest = z.infer<typeof serviceRequestSchema>;
+
+export const serviceRequestInputSchema = z.object({
+  equipmentId: z.number().int(),
+  reportedBy: z.string().min(1),
+  description: z.string().min(5),
+});
+export type ServiceRequestInput = z.infer<typeof serviceRequestInputSchema>;
+
+// ── Mantenimiento preventivo ──────────────────────────────────────
+export const pmScheduleSchema = z.object({
+  id: z.number().int(),
+  equipmentId: z.number().int(),
+  equipmentName: z.string(),
+  title: z.string(),
+  intervalDays: z.number().int().positive(),
+  lastRun: z.string().nullable(),
+  nextDue: z.string(),
+  templateChecks: z.array(z.string()),
+});
+export type PmSchedule = z.infer<typeof pmScheduleSchema>;
+
+export const pmScheduleInputSchema = z.object({
+  equipmentId: z.number().int(),
+  title: z.string().min(1),
+  intervalDays: z.number().int().positive().max(3650),
+  templateChecks: z.array(z.string()).min(1),
+});
+export type PmScheduleInput = z.infer<typeof pmScheduleInputSchema>;
+
+// ── Resultados de test / verificación ─────────────────────────────
+export const TEST_METHOD = [
+  "tierra",
+  "fuga_directa",
+  "fuga_diferencial",
+  "aislamiento",
+  "funcional",
+  "visual",
+  "otros",
+] as const;
+export type TestMethod = (typeof TEST_METHOD)[number];
+
+export const testResultSchema = z.object({
+  id: z.number().int(),
+  equipmentId: z.number().int(),
+  equipmentName: z.string(),
+  testedAt: z.string(),
+  testerBrand: z.string(),
+  testerModel: z.string(),
+  standard: z.string(),
+  method: z.enum(TEST_METHOD),
+  value: z.number().nullable(),
+  unit: z.string().nullable(),
+  limit: z.number().nullable(),
+  passed: z.boolean(),
+  notes: z.string().nullable(),
+  operator: z.string(),
+});
+export type TestResult = z.infer<typeof testResultSchema>;
+
+export const testResultInputSchema = testResultSchema.omit({
+  id: true,
+  equipmentName: true,
+});
+export type TestResultInput = z.infer<typeof testResultInputSchema>;
+
+// CSV genérico (mapeo de columnas) para importar de cualquier analizador
+export const testImportRow = z.object({
+  equipmentId: z.number().int(),
+  testedAt: z.string(),
+  tester: z.string(),
+  method: z.enum(TEST_METHOD).default("otros"),
+  value: z.number().nullable(),
+  unit: z.string().nullable(),
+  limit: z.number().nullable(),
+  passed: z.boolean(),
+  notes: z.string().nullable(),
+  operator: z.string().default("import"),
+});
+export type TestImportRow = z.infer<typeof testImportRow>;
+
+// ── Dashboard ─────────────────────────────────────────────────────
+export const dashboardSchema = z.object({
+  equipment: z.object({
+    total: z.number().int(),
+    operativo: z.number().int(),
+    averiado: z.number().int(),
+    enMantenimiento: z.number().int(),
+    porServicio: z.record(z.string(), z.number().int()),
+  }),
+  workOrders: z.object({
+    abiertas: z.number().int(),
+    completadasMes: z.number().int(),
+    mttrHoras: z.number(),
+    mtbfDias: z.number(),
+  }),
+  pm: z.object({
+    cumplimiento: z.number(),
+    alDia: z.number().int(),
+    proximo: z.number().int(),
+    vencido: z.number().int(),
+  }),
+  requests: z.object({
+    abiertos: z.number().int(),
+  }),
+});
+export type Dashboard = z.infer<typeof dashboardSchema>;

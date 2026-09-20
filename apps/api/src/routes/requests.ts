@@ -1,0 +1,79 @@
+import type { FastifyInstance } from "fastify";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db, now } from "../db/client.ts";
+import { equipment, serviceRequests, workOrders } from "../db/schema.ts";
+import { serviceRequestInputSchema } from "@biomed/shared";
+import { requireRole } from "../auth.ts";
+
+export async function requestRoutes(app: FastifyInstance) {
+  // Listado de avisos (todas las roles autenticados)
+  app.get("/api/requests", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async (req) => {
+    const rows = db.select({
+      id: serviceRequests.id,
+      equipmentId: serviceRequests.equipmentId,
+      equipmentName: equipment.name,
+      reportedBy: serviceRequests.reportedBy,
+      description: serviceRequests.description,
+      status: serviceRequests.status,
+      workOrderId: serviceRequests.workOrderId,
+      createdAt: serviceRequests.createdAt,
+    }).from(serviceRequests).innerJoin(equipment, eq(serviceRequests.equipmentId, equipment.id)).all();
+    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+
+  // Crear aviso (cualquier usuario autenticado)
+  app.post("/api/requests", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async (req, reply) => {
+    const body = serviceRequestInputSchema.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
+    const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
+    if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+    const row = db.insert(serviceRequests).values({ ...body.data, status: "abierto", createdAt: now() }).returning().get();
+    return reply.code(201).send(row);
+  });
+
+  // Público: aviso desde el QR (sin autenticación)
+  app.post("/api/public/aviso", async (req, reply) => {
+    const body = serviceRequestInputSchema.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
+    const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
+    if (!eqRow) return reply.code(404).send({ error: "Equipo no encontrado" });
+    const row = db.insert(serviceRequests).values({ ...body.data, status: "abierto", createdAt: now() }).returning().get();
+    return reply.code(201).send({ id: row.id, ok: true, message: "Aviso registrado" });
+  });
+
+  // Convertir aviso en OT correctiva
+  app.post("/api/requests/:id/convert", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const sr = db.select().from(serviceRequests).where(eq(serviceRequests.id, id)).get();
+    if (!sr) return reply.code(404).send({ error: "Aviso no encontrado" });
+    if (sr.workOrderId) return reply.code(409).send({ error: "El aviso ya tiene OT" });
+
+    const wo = db.insert(workOrders).values({
+      equipmentId: sr.equipmentId,
+      type: "correctiva",
+      status: "pendiente",
+      priority: "alta",
+      assignedTo: null,
+      openedBy: `Aviso de ${sr.reportedBy}`,
+      description: sr.description,
+      resolution: null,
+      cost: null,
+      hours: null,
+      source: "aviso",
+      createdAt: now(),
+      closedAt: null,
+    }).returning().get();
+
+    db.update(serviceRequests).set({ status: "convertido", workOrderId: wo.id }).where(eq(serviceRequests.id, id)).run();
+    return { request: { ...sr, status: "convertido", workOrderId: wo.id }, workOrder: wo };
+  });
+
+  app.post("/api/requests/:id/close", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const sr = db.select().from(serviceRequests).where(eq(serviceRequests.id, id)).get();
+    if (!sr) return reply.code(404).send({ error: "Aviso no encontrado" });
+    db.update(serviceRequests).set({ status: "cerrado" }).where(eq(serviceRequests.id, id)).run();
+    return { ok: true };
+  });
+}

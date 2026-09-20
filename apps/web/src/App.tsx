@@ -1,0 +1,40 @@
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { useAuth } from "./auth";
+import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import EquipmentList from "./pages/EquipmentList";
+import EquipmentDetail from "./pages/EquipmentDetail";
+import WorkOrders from "./pages/WorkOrders";
+import PM from "./pages/PM";
+import Requests from "./pages/Requests";
+import Tests from "./pages/Tests";
+import AvisoPublico from "./pages/AvisoPublico";
+import Layout from "./components/Layout";
+
+function RequireAuth() {
+  const { user, ready } = useAuth();
+  if (!ready) return <div className="min-h-screen grid place-items-center text-slate-400">Cargando sesión…</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  return <Outlet />;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/aviso" element={<AvisoPublico />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<Layout />}>
+          <Route index element={<Dashboard />} />
+          <Route path="equipos" element={<EquipmentList />} />
+          <Route path="equipos/:id" element={<EquipmentDetail />} />
+          <Route path="ordenes" element={<WorkOrders />} />
+          <Route path="pm" element={<PM />} />
+          <Route path="avisos" element={<Requests />} />
+          <Route path="verificaciones" element={<Tests />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

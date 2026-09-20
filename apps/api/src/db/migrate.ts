@@ -1,0 +1,85 @@
+import { sqlite } from "./client.ts";
+
+const ddl = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin','tecnico','enfermeria')),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS equipment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  brand TEXT NOT NULL,
+  model TEXT NOT NULL,
+  serial TEXT NOT NULL,
+  inventory_no TEXT,
+  category TEXT NOT NULL,
+  risk_class TEXT NOT NULL CHECK (risk_class IN ('alto','medio','bajo')),
+  status TEXT NOT NULL DEFAULT 'operativo' CHECK (status IN ('operativo','averiado','en_mantenimiento','fuera_de_servicio','baja')),
+  department TEXT NOT NULL,
+  location TEXT NOT NULL,
+  gmdn TEXT,
+  umdns TEXT,
+  provider TEXT,
+  purchase_date TEXT,
+  warranty_until TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS work_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  equipment_id INTEGER NOT NULL REFERENCES equipment(id),
+  type TEXT NOT NULL CHECK (type IN ('preventiva','correctiva','inspeccion','instalacion','retirada')),
+  status TEXT NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente','asignada','en_curso','en_espera_pieza','completada','cancelada')),
+  priority TEXT NOT NULL DEFAULT 'media' CHECK (priority IN ('alta','media','baja')),
+  assigned_to TEXT,
+  opened_by TEXT NOT NULL,
+  description TEXT NOT NULL,
+  resolution TEXT,
+  cost REAL,
+  hours REAL,
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','pm','aviso')),
+  created_at TEXT NOT NULL,
+  closed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS service_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  equipment_id INTEGER NOT NULL REFERENCES equipment(id),
+  reported_by TEXT NOT NULL,
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'abierto' CHECK (status IN ('abierto','convertido','cerrado')),
+  work_order_id INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pm_schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  equipment_id INTEGER NOT NULL REFERENCES equipment(id),
+  title TEXT NOT NULL,
+  interval_days INTEGER NOT NULL,
+  last_run TEXT,
+  next_due TEXT NOT NULL,
+  template_checks TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS test_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  equipment_id INTEGER NOT NULL REFERENCES equipment(id),
+  tested_at TEXT NOT NULL,
+  tester_brand TEXT NOT NULL,
+  tester_model TEXT NOT NULL,
+  standard TEXT NOT NULL DEFAULT 'IEC/EN 62353',
+  method TEXT NOT NULL CHECK (method IN ('tierra','fuga_directa','fuga_diferencial','aislamiento','funcional','visual','otros')),
+  value REAL,
+  unit TEXT,
+  "limit" REAL,
+  passed INTEGER NOT NULL DEFAULT 1,
+  notes TEXT,
+  operator TEXT NOT NULL
+);
+`;
+
+sqlite.exec(ddl);
+console.log("✅ Esquema SQLite creado/actualizado en data/biomed.db");
