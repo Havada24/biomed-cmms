@@ -13,6 +13,8 @@ import Calibration from "./pages/Calibration";
 import EquipmentReportPage from "./pages/EquipmentReport";
 import Reports from "./pages/Reports";
 import InformeVisita from "./pages/InformeVisita";
+import CalendarioPM from "./pages/CalendarioPM";
+import ImprimirOt from "./pages/ImprimirOt";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
 import Parts from "./pages/Parts";
@@ -51,7 +53,9 @@ export default function App() {
           <Route path="equipos/:id" element={<EquipmentDetail />} />
           <Route path="equipos/:id/informe" element={<EquipmentReportPage />} />
           <Route path="ordenes" element={<WorkOrders />} />
+          <Route path="ordenes/:id/imprimir" element={<ImprimirOt />} />
           <Route path="pm" element={<PM />} />
+          <Route path="calendario" element={<CalendarioPM />} />
           <Route path="avisos" element={<Requests />} />
           <Route path="verificaciones" element={<Tests />} />
           <Route path="calibracion" element={<Calibration />} />

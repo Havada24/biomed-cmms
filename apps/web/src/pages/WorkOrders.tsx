@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Paperclip, Plus, Download, PenLine } from "lucide-react";
+import { CheckCircle2, Paperclip, Plus, Download, PenLine, Printer } from "lucide-react";
 import type { Equipment, WorkOrder, Paged } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { useAuth } from "../auth";
@@ -170,6 +170,15 @@ export default function WorkOrders() {
                     </button>
                   </div>
                 )}
+                <div className="flex shrink-0 flex-col gap-1.5">
+                  <Link
+                    to={`/ordenes/${wo.id}/imprimir`}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-500 transition hover:bg-slate-50 hover:text-blue-600"
+                    title="Documento imprimible de la OT"
+                  >
+                    <Printer size={13} /> Imprimir OT
+                  </Link>
+                </div>
               </div>
             </div>
           ))}

@@ -21,6 +21,8 @@ export async function pmRoutes(app: FastifyInstance) {
       id: pmSchedules.id,
       equipmentId: pmSchedules.equipmentId,
       equipmentName: equipment.name,
+      inventoryNo: equipment.inventoryNo,
+      department: equipment.department,
       title: pmSchedules.title,
       intervalDays: pmSchedules.intervalDays,
       lastRun: pmSchedules.lastRun,

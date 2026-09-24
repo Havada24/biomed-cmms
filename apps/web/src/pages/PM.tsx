@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { CalendarClock, Play, Plus } from "lucide-react";
+import { CalendarClock, CalendarDays, Play, Plus } from "lucide-react";
 import type { Equipment, PmSchedule } from "@biomed/shared";
 import { apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
@@ -40,7 +40,14 @@ export default function PM() {
       <PageHeader
         title="Mantenimiento preventivo"
         subtitle="Planes periódicos según riesgo del equipo (RD 1616/2009)."
-        actions={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo plan</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Link to="/calendario" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50">
+              <CalendarDays size={15} /> Calendario
+            </Link>
+            {canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo plan</Button>}
+          </div>
+        }
       />
 
       <div className="mb-4 flex gap-2">
