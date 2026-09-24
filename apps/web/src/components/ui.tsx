@@ -46,7 +46,12 @@ export function humanize(s: string): string {
 
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
+  // "YYYY-MM-DD" sin hora se interpreta como UTC por JS; forzarlo como fecha local
+  // para evitar desviaciones de un día en husos negativos.
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso)
+    ? new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)))
+    : new Date(iso);
+  return d.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 export function fmtMoney(n: number | null | undefined): string {

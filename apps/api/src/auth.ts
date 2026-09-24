@@ -32,7 +32,9 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
 
 export function requireRole(...roles: UserRole[]) {
   return async function (req: FastifyRequest, reply: FastifyReply) {
-    await requireAuth(req, reply);
+    const denied = await requireAuth(req, reply);
+    // requireAuth ya respondió 401 (token inválido / usuario inactivo)
+    if (denied) return denied;
     if (!req.authUser || !roles.includes(req.authUser.role)) {
       return reply.code(403).send({ error: "Acceso denegado para tu rol" });
     }

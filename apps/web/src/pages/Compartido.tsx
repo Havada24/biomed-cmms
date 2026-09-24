@@ -38,13 +38,13 @@ export default function Compartido() {
   });
   const inventario = useQuery({
     queryKey: ["share", token, "equipment"],
-    queryFn: () => apiGet<Paged<PublicEq>>(`${base}/equipment?page=1&pageSize=200`),
+    queryFn: () => apiGet<Paged<PublicEq>>(`${base}/equipment?page=1&pageSize=100`),
     enabled: Boolean(base),
     retry: false,
   });
   const certs = useQuery({
     queryKey: ["share", token, "certificados"],
-    queryFn: () => apiGet<Paged<PublicCert>>(`${base}/certificados?page=1&pageSize=200`),
+    queryFn: () => apiGet<Paged<PublicCert>>(`${base}/certificados?page=1&pageSize=100`),
     enabled: Boolean(base),
     retry: false,
   });
