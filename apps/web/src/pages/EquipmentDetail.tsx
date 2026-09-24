@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import QRCode from "react-qr-code";
-import { Pencil, Printer, QrCode, FileText, Trash2 } from "lucide-react";
+import { RotateCcw, Pencil, Printer, QrCode, FileText, Trash2 } from "lucide-react";
 import type { Equipment, WorkOrder } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
@@ -36,12 +36,21 @@ export default function EquipmentDetail() {
     [hist]
   );
 
-  const del = useMutation({
+  const baja = useMutation({
     mutationFn: () => apiDelete(`/api/equipment/${eqId}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       window.location.href = "/equipos";
+    },
+  });
+
+  const reactivar = useMutation({
+    mutationFn: () => apiPost(`/api/equipment/${eqId}/reactivate`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["equipment", eqId, "history"] });
+      qc.invalidateQueries({ queryKey: ["equipment"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
@@ -58,7 +67,15 @@ export default function EquipmentDetail() {
           canEdit && (
             <div className="flex gap-2">
               <Button variant="secondary" onClick={() => setEditOpen(true)}><Pencil size={15} /> Editar</Button>
-              <Button variant="danger" onClick={() => confirm("¿Dar de baja este equipo?") && del.mutate()}><Trash2 size={15} /> Eliminar</Button>
+              {e.status === "baja" ? (
+                <Button variant="secondary" onClick={() => confirm("¿Reactivar este equipo (vuelve a operativo)?") && reactivar.mutate()}>
+                  <RotateCcw size={15} /> Reactivar
+                </Button>
+              ) : (
+                <Button variant="danger" onClick={() => confirm("Dar de baja este equipo. Su expediente e historial se conservarán (requisito normativo).") && baja.mutate()}>
+                  <Trash2 size={15} /> Dar de baja
+                </Button>
+              )}
             </div>
           )
         }

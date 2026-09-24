@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, CheckCircle2, Clock, Euro, Printer, Wrench } from "lucide-react";
-import type { Reports } from "@biomed/shared";
+import { BarChart3, Boxes, CheckCircle2, Clock, Euro, Printer, Wrench } from "lucide-react";
+import type { CostPerEquipment, Reports } from "@biomed/shared";
 import { apiGet } from "../api";
-import { Badge, Card, fmtMoney, PageHeader } from "../components/ui";
+import { Badge, Card, EmptyState, fmtMoney, PageHeader } from "../components/ui";
 
 function BarChart({ points, value, label }: { points: Array<{ label: string; completadas: number; coste: number; horas: number }>; value: keyof { completadas: number; coste: number; horas: number }; label: string }) {
   const max = Math.max(1, ...points.map((p) => Number(p[value])));
@@ -133,7 +133,64 @@ export default function Reports() {
           </div>
         </Card>
       </div>
+
+      <div className="mt-6">
+        <CostPerEquipmentCard />
+      </div>
     </div>
+  );
+}
+
+/** Informe TCO: coste real por equipo (OTs + horas + repuestos consumidos). */
+function CostPerEquipmentCard() {
+  const { data: rows } = useQuery({
+    queryKey: ["reports-cost"],
+    queryFn: () => apiGet<CostPerEquipment[]>("/api/reports/cost-per-equipment"),
+  });
+
+  return (
+    <Card
+      title="Coste real por equipo (TCO)"
+      actions={<Boxes size={15} className="text-slate-300" />}
+    >
+      <p className="mb-3 text-xs text-slate-500">
+        Coste total de propiedad: mano de obra imputada en OTs (coste + horas) más repuestos consumidos. Útil para justificar renovación
+        de equipos (análisis técnico-económico).
+      </p>
+      {!rows || rows.length === 0 ? (
+        <EmptyState message="Sin costes registrados todavía: cierra OTs con coste/horas o consume repuestos." />
+      ) : (
+        <div className="max-h-96 overflow-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-2">Equipo</th>
+                <th className="px-3 py-2 text-right">OTs</th>
+                <th className="px-3 py-2 text-right">Horas</th>
+                <th className="px-3 py-2 text-right">Coste OTs</th>
+                <th className="px-3 py-2 text-right">Repuestos</th>
+                <th className="px-3 py-2 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((r) => (
+                <tr key={r.equipmentId} className="hover:bg-slate-50">
+                  <td className="px-3 py-2">
+                    <span className="font-medium text-slate-700">{r.name}</span>
+                    {r.inventoryNo && <span className="ml-2 font-mono text-[11px] text-slate-400">{r.inventoryNo}</span>}
+                  </td>
+                  <td className="px-3 py-2 text-right text-slate-500">{r.ots}</td>
+                  <td className="px-3 py-2 text-right text-slate-500">{r.horas}</td>
+                  <td className="px-3 py-2 text-right text-slate-600">{fmtMoney(r.costeOts)}</td>
+                  <td className="px-3 py-2 text-right text-slate-600">{fmtMoney(r.costeRepuestos)}</td>
+                  <td className="px-3 py-2 text-right font-semibold text-slate-800">{fmtMoney(r.costeTotal)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }
 

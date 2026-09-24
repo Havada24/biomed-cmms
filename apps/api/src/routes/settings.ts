@@ -2,23 +2,49 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { notifications } from "../db/schema.ts";
-import { smtpSettingsSchema } from "@biomed/shared";
+import { smtpSettingsSchema, centerSettingsSchema } from "@biomed/shared";
 import { getSmtpSettings, saveSmtpSettings, sendEmail } from "../lib/mailer.ts";
-import { requireRole } from "../auth.ts";
+import { getCenterSettings, saveCenterSettings, getFlag, setFlag, setSetting } from "../lib/settings.ts";
+import { requireAuth, requireRole } from "../auth.ts";
+import { audit } from "../lib/audit.ts";
 
 export async function settingsRoutes(app: FastifyInstance) {
-  // Configuración SMTP (solo admin)
+  // Configuración completa (solo admin): SMTP + centro + flags
   app.get("/api/settings", { preHandler: requireRole("admin") }, async () => {
-    const settings = await getSmtpSettings();
-    return { smtp: settings };
+    const smtp = await getSmtpSettings();
+    return { smtp, center: getCenterSettings(), flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) } };
   });
 
   app.put("/api/settings", { preHandler: requireRole("admin") }, async (req, reply) => {
-    const body = smtpSettingsSchema.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: "Configuración SMTP inválida" });
-    await saveSmtpSettings(body.data);
-    return { ok: true, smtp: body.data };
+    const body = z
+      .object({
+        smtp: smtpSettingsSchema.optional(),
+        center: centerSettingsSchema.optional(),
+        requerirChecklistCierre: z.boolean().optional(),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Configuración inválida", details: body.error.flatten() });
+
+    if (body.data.smtp) await saveSmtpSettings(body.data.smtp);
+    if (body.data.center) saveCenterSettings(body.data.center);
+    if (body.data.requerirChecklistCierre !== undefined) setFlag("requerir_checklist_cierre", body.data.requerirChecklistCierre);
+
+    audit(req.authUser!.name, "configuración_actualizada", "settings", null, {
+      keys: Object.keys(body.data).filter((k) => body.data[k as keyof typeof body.data] !== undefined),
+    });
+    return {
+      ok: true,
+      smtp: await getSmtpSettings(),
+      center: getCenterSettings(),
+      flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) },
+    };
   });
+
+  // Datos públicos para la web: centro + flags (cualquier usuario autenticado)
+  app.get("/api/settings/public", { preHandler: requireAuth }, async () => ({
+    center: getCenterSettings(),
+    requerirChecklistCierre: getFlag("requerir_checklist_cierre", false),
+  }));
 
   // Enviar email de prueba con la configuración guardada
   app.post("/api/settings/test", { preHandler: requireRole("admin") }, async (req, reply) => {

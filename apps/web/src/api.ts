@@ -69,3 +69,17 @@ export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   }
   return res.json() as Promise<T>;
 }
+
+/** Descarga de un fichero protegido (/uploads/…) enviando el token; dispara la descarga. */
+export async function downloadApiFile(path: string, filename?: string): Promise<void> {
+  const token = getToken();
+  const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new Error("No se pudo descargar el archivo");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename ?? path.split("/").pop() ?? "archivo";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

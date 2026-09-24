@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
+import { eq } from "drizzle-orm";
 import { db } from "../db/client.ts";
-import { equipment, pmSchedules, workOrders } from "../db/schema.ts";
+import { equipment, parts, partUsages, pmSchedules, workOrders } from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
 
 const MONTH_NAMES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -66,5 +67,54 @@ export async function reportRoutes(app: FastifyInstance) {
         horas: wos.reduce((acc, w) => acc + (w.hours ?? 0), 0),
       },
     };
+  });
+
+  // Informe TCO: coste real por equipo (OTs + repuestos consumidos + horas)
+  app.get("/api/reports/cost-per-equipment", { preHandler: requireRole("admin", "tecnico") }, async () => {
+    const eqs = db.select().from(equipment).all();
+    const wos = db.select().from(workOrders).all();
+    const usages = db
+      .select({
+        partId: partUsages.partId,
+        equipmentId: partUsages.equipmentId,
+        qty: partUsages.qty,
+        unitCost: parts.unitCost,
+        partName: parts.name,
+      })
+      .from(partUsages)
+      .leftJoin(parts, eq(partUsages.partId, parts.id))
+      .all();
+
+    const rows = new Map<number, { equipmentId: number; name: string; inventoryNo: string | null; department: string; ots: number; horas: number; costeOts: number; costeRepuestos: number; costeTotal: number }>();
+    for (const e of eqs) {
+      rows.set(e.id, {
+        equipmentId: e.id,
+        name: e.name,
+        inventoryNo: e.inventoryNo,
+        department: e.department,
+        ots: 0,
+        horas: 0,
+        costeOts: 0,
+        costeRepuestos: 0,
+        costeTotal: 0,
+      });
+    }
+    for (const wo of wos) {
+      const r = rows.get(wo.equipmentId);
+      if (!r) continue;
+      r.ots++;
+      r.horas += wo.hours ?? 0;
+      r.costeOts += wo.cost ?? 0;
+    }
+    for (const u of usages) {
+      const r = u.equipmentId ? rows.get(u.equipmentId) : null;
+      if (!r) continue;
+      r.costeRepuestos += (u.unitCost ?? 0) * u.qty;
+    }
+    for (const r of rows.values()) r.costeTotal = r.costeOts + r.costeRepuestos;
+
+    return [...rows.values()]
+      .filter((r) => r.ots > 0 || r.costeRepuestos > 0)
+      .sort((a, b) => b.costeTotal - a.costeTotal);
   });
 }

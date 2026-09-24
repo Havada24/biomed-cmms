@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Circle, Plus } from "lucide-react";
-import type { WorkOrder, WorkOrderDetail, WoChecklistItem } from "@biomed/shared";
+import type { PublicSettings, WorkOrder, WorkOrderDetail, WoChecklistItem } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Button, Field, inputCls, Modal } from "./ui";
 import SignaturePad from "./SignaturePad";
+
+const MIN_STROKES = 2;
 
 interface Props {
   wo: WorkOrder;
@@ -26,11 +28,17 @@ export default function CompleteWoModal({ wo, onClose }: Props) {
   const [cost, setCost] = useState(wo.cost != null ? String(wo.cost) : "");
   const [signer, setSigner] = useState(user?.name ?? "");
   const [sigUrl, setSigUrl] = useState<string | null>(null);
+  const [strokes, setStrokes] = useState(0);
   const [warning, setWarning] = useState<string | null>(null);
 
   const { data: detail } = useQuery({
     queryKey: ["work-order", wo.id],
     queryFn: () => apiGet<WorkOrderDetail>(`/api/work-orders/${wo.id}`),
+  });
+
+  const { data: settings } = useQuery({
+    queryKey: ["settings-public"],
+    queryFn: () => apiGet<PublicSettings>("/api/settings/public"),
   });
 
   useEffect(() => {
@@ -67,6 +75,9 @@ export default function CompleteWoModal({ wo, onClose }: Props) {
   });
 
   const pending = checks.filter((c) => !c.done).length;
+  const checklistObligatorio = !!settings?.requerirChecklistCierre;
+  const firmaValida = !!sigUrl && strokes >= MIN_STROKES;
+  const bloqueadoChecklist = checklistObligatorio && pending > 0;
 
   return (
     <Modal open onClose={onClose} title={`Cerrar OT #${wo.id} — ${wo.equipmentName}`} wide>
@@ -138,12 +149,20 @@ export default function CompleteWoModal({ wo, onClose }: Props) {
         </div>
 
         <Field label="Firma digital">
-          <SignaturePad onChange={setSigUrl} />
+          <SignaturePad
+            onChange={({ dataUrl, strokes: s }) => {
+              setSigUrl(dataUrl);
+              setStrokes(s);
+            }}
+          />
         </Field>
 
         {pending > 0 && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
-            Aún hay {pending} paso(s) sin marcar. Si se cierra, quedarán pendientes en el registro.
+            Aún hay {pending} paso(s) sin marcar.
+            {checklistObligatorio
+              ? " El centro exige completarlos antes de cerrar la OT."
+              : " Si se cierra, quedarán pendientes en el registro."}
           </p>
         )}
         {warning && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{warning}</p>}
@@ -152,7 +171,7 @@ export default function CompleteWoModal({ wo, onClose }: Props) {
           <Button variant="secondary" onClick={onClose}>Cancelar</Button>
           <Button
             onClick={() => complete.mutate()}
-            disabled={complete.isPending || !resolution.trim() || !signer.trim() || !sigUrl}
+            disabled={complete.isPending || !resolution.trim() || !signer.trim() || !firmaValida || bloqueadoChecklist}
             className="!bg-emerald-600 hover:!bg-emerald-700"
           >
             {complete.isPending ? "Cerrando…" : "Firmar y cerrar OT"}

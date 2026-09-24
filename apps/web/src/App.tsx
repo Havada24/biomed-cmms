@@ -16,6 +16,7 @@ import Users from "./pages/Users";
 import Settings from "./pages/Settings";
 import Parts from "./pages/Parts";
 import Contracts from "./pages/Contracts";
+import Certificates from "./pages/Certificates";
 import Audit from "./pages/Audit";
 import AvisoPublico from "./pages/AvisoPublico";
 import Layout from "./components/Layout";
@@ -55,6 +56,7 @@ export default function App() {
           <Route element={<RequireRole roles={["admin", "tecnico"]} />}>
             <Route path="repuestos" element={<Parts />} />
             <Route path="contratos" element={<Contracts />} />
+            <Route path="certificados" element={<Certificates />} />
           </Route>
           <Route element={<RequireRole roles={["admin"]} />}>
             <Route path="usuarios" element={<Users />} />

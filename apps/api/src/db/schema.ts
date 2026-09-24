@@ -57,6 +57,8 @@ export const workOrders = sqliteTable("work_orders", {
   signedBy: text("signed_by"),
   signedAt: text("signed_at"),
   signatureUrl: text("signature_url"),
+  signedHash: text("signed_hash"),
+  pmScheduleId: integer("pm_schedule_id"),
 });
 
 export const woChecklistItems = sqliteTable("wo_checklist_items", {
@@ -170,6 +172,7 @@ export const notifications = sqliteTable("notifications", {
   message: text("message"),
   recipient: text("recipient").notNull(),
   status: text("status", { enum: ["pendiente", "enviado", "error"] }).notNull().default("pendiente"),
+  read: integer("read", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
   sentAt: text("sent_at"),
 });
@@ -245,6 +248,7 @@ export const certificates = sqliteTable("certificates", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   type: text("type", { enum: ["verificacion", "calibracion"] }).notNull(),
   refId: integer("ref_id").notNull(),
+  refNo: text("ref_no"),
   signer: text("signer").notNull(),
   storedName: text("stored_name").notNull(),
   originalName: text("original_name").notNull(),

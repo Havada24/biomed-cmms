@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
 import type { Attachment, AttachmentEntityType } from "@biomed/shared";
-import { apiDelete, apiGet, apiUpload } from "../api";
+import { apiDelete, apiGet, apiUpload, downloadApiFile } from "../api";
+import { useAuthFileUrl } from "../hooks/useAuthFileUrl";
 import { Button, fmtDate, humanize } from "./ui";
 
 function fileSizeLabel(bytes: number): string {
@@ -80,33 +81,50 @@ export default function Attachments({ entityType, entityId }: { entityType: Atta
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {list.map((a) => (
-            <div key={a.id} className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-              {a.mime.startsWith("image/") ? (
-                <a href={a.url} target="_blank" rel="noreferrer" className="block">
-                  <img src={a.url} alt={a.filename} className="h-28 w-full object-cover" />
-                </a>
-              ) : (
-                <a href={a.url} target="_blank" rel="noreferrer" className="flex h-28 w-full flex-col items-center justify-center gap-1 p-3 hover:bg-slate-100">
-                  <AttachmentIcon mime={a.mime} />
-                  <p className="line-clamp-2 text-center text-[11px] text-slate-600">{a.filename}</p>
-                </a>
-              )}
-              <div className="px-2 py-1.5">
-                <p className="truncate text-[11px] font-medium text-slate-600" title={a.filename}>{a.filename}</p>
-                <p className="text-[10px] text-slate-400">{humanize(a.mime.split("/")[0] ?? a.mime)} · {fileSizeLabel(a.size)} · {fmtDate(a.createdAt)}</p>
-                <p className="text-[10px] text-slate-400">{a.uploadedBy}</p>
-              </div>
-              <button
-                onClick={() => del.mutate(a.id)}
-                className="absolute right-1.5 top-1.5 rounded-lg bg-white/90 p-1.5 text-slate-500 opacity-0 shadow transition group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
-                title="Eliminar"
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
+            <AttachmentCard key={a.id} a={a} onDelete={del.mutate} />
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function AttachmentCard({ a, onDelete }: { a: Attachment; onDelete: (id: number) => void }) {
+  const url = useAuthFileUrl(a.url);
+  return (
+    <div className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+      {a.mime.startsWith("image/") ? (
+        <button
+          type="button"
+          onClick={() => url && window.open(url, "_blank")}
+          className="block w-full"
+          disabled={!url}
+        >
+          {url && <img src={url} alt={a.filename} className="h-28 w-full object-cover" />}
+          {!url && <div className="h-28 w-full animate-pulse bg-slate-200" />}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => downloadApiFile(a.url, a.filename).catch(() => undefined)}
+          className="flex h-28 w-full flex-col items-center justify-center gap-1 p-3 hover:bg-slate-100"
+        >
+          <AttachmentIcon mime={a.mime} />
+          <p className="line-clamp-2 text-center text-[11px] text-slate-600">{a.filename}</p>
+        </button>
+      )}
+      <div className="px-2 py-1.5">
+        <p className="truncate text-[11px] font-medium text-slate-600" title={a.filename}>{a.filename}</p>
+        <p className="text-[10px] text-slate-400">{humanize(a.mime.split("/")[0] ?? a.mime)} · {fileSizeLabel(a.size)} · {fmtDate(a.createdAt)}</p>
+        <p className="text-[10px] text-slate-400">{a.uploadedBy}</p>
+      </div>
+      <button
+        onClick={() => onDelete(a.id)}
+        className="absolute right-1.5 top-1.5 rounded-lg bg-white/90 p-1.5 text-slate-500 opacity-0 shadow transition group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+        title="Eliminar"
+      >
+        <Trash2 size={14} />
+      </button>
     </div>
   );
 }

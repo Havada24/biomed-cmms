@@ -1,22 +1,37 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mail, Paperclip, Send, Save } from "lucide-react";
-import type { Notification, SmtpSettings } from "@biomed/shared";
-import { defaultSmtpSettings } from "@biomed/shared";
+import { Building2, Database, Mail, Paperclip, Save, Send } from "lucide-react";
+import type { CenterSettings, Notification, SmtpSettings } from "@biomed/shared";
+import { defaultCenterSettings, defaultSmtpSettings } from "@biomed/shared";
 import { apiGet, apiPost, apiPut } from "../api";
 import { Badge, Button, Card, Field, fmtDate, inputCls, PageHeader } from "../components/ui";
 
-const EMPTY = (): SmtpSettings => ({ ...defaultSmtpSettings });
+type SettingsResponse = {
+  smtp: SmtpSettings;
+  center: CenterSettings;
+  flags: { requerirChecklistCierre: boolean };
+};
+
+const EMPTY_SMTP = (): SmtpSettings => ({ ...defaultSmtpSettings });
+
+function fmtSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
 
 export default function Settings() {
   const qc = useQueryClient();
   const [form, setForm] = useState<SmtpSettings | null>(null);
+  const [centerForm, setCenterForm] = useState<CenterSettings | null>(null);
   const [testTo, setTestTo] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [centerMsg, setCenterMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const { data: settings } = useQuery({
     queryKey: ["settings"],
-    queryFn: () => apiGet<{ smtp: SmtpSettings }>("/api/settings"),
+    queryFn: () => apiGet<SettingsResponse>("/api/settings"),
   });
   const { data: notifications } = useQuery({
     queryKey: ["notifications"],
@@ -24,14 +39,38 @@ export default function Settings() {
     refetchInterval: 30_000,
   });
 
-  const save = useMutation<{ smtp: SmtpSettings }, Error, SmtpSettings>({
-    mutationFn: (body: SmtpSettings) => apiPut("/api/settings", body),
-    onSuccess: (d: { smtp: SmtpSettings }) => {
+  const save = useMutation<SettingsResponse, Error, SmtpSettings>({
+    mutationFn: (body: SmtpSettings) => apiPut<SettingsResponse>("/api/settings", { smtp: body }),
+    onSuccess: (d) => {
       setForm(d.smtp);
       setMsg({ ok: true, text: "Configuración SMTP guardada." });
       qc.invalidateQueries({ queryKey: ["settings"] });
     },
     onError: (e) => setMsg({ ok: false, text: (e as Error).message }),
+  });
+
+  const saveCenter = useMutation<SettingsResponse, Error, CenterSettings>({
+    mutationFn: (body: CenterSettings) => apiPut<SettingsResponse>("/api/settings", { center: body }),
+    onSuccess: (d) => {
+      setCenterForm(d.center);
+      setCenterMsg({ ok: true, text: "Datos del centro sanitario guardados." });
+      qc.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: (e) => setCenterMsg({ ok: false, text: (e as Error).message }),
+  });
+
+  const toggleFlag = useMutation({
+    mutationFn: (value: boolean) => apiPut<SettingsResponse>("/api/settings", { requerirChecklistCierre: value }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
+    onError: (e) => setCenterMsg({ ok: false, text: (e as Error).message }),
+  });
+
+  const backup = useMutation<{ ok: boolean; path: string; size: number }, Error, void>({
+    mutationFn: () => apiPost<{ ok: boolean; path: string; size: number }>("/api/admin/backup"),
+    onSuccess: (res) => {
+      setBackupMsg({ ok: true, text: `✅ Copia creada: ${res.path.split("/").pop()} (${fmtSize(res.size)}).` });
+    },
+    onError: (e) => setBackupMsg({ ok: false, text: `Error en el backup: ${(e as Error).message}` }),
   });
 
   const test = useMutation({
@@ -40,14 +79,56 @@ export default function Settings() {
     onError: (e) => setMsg({ ok: false, text: (e as Error).message }),
   });
 
-  const f = form ?? settings?.smtp ?? EMPTY();
+  const f = form ?? settings?.smtp ?? EMPTY_SMTP();
   const set = (k: keyof SmtpSettings, v: string | number | boolean) => setForm({ ...f, [k]: v });
+  const cf = centerForm ?? settings?.center ?? { ...defaultCenterSettings };
+  const setC = (k: keyof CenterSettings, v: string) => setCenterForm({ ...cf, [k]: v });
 
   return (
     <div>
-      <PageHeader title="Configuración" subtitle="Correo electrónico (SMTP) y registro de notificaciones." />
+      <PageHeader title="Configuración" subtitle="Centro sanitario, correo (SMTP), copias de seguridad y registro de notificaciones." />
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Centro sanitario" actions={<Building2 size={15} className="text-slate-300" />}>
+          <p className="mb-4 text-xs text-slate-500">
+            Estos datos aparecen en la cabecera de certificados e informes PDF. El nº de registro y el responsable técnico se usan en la
+            referencia normativa (RD 1616/2009 · UNE-EN 62353).
+          </p>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Nombre del centro*">
+                <input className={inputCls} value={cf.hospitalName} onChange={(e) => setC("hospitalName", e.target.value)} placeholder="Hospital General Universitario" />
+              </Field>
+              <Field label="Subnombre / servicio">
+                <input className={inputCls} value={cf.hospitalSubtitle} onChange={(e) => setC("hospitalSubtitle", e.target.value)} placeholder="Departamento de Ingeniería Biomédica" />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Nº de registro sanitario">
+                <input className={inputCls} value={cf.regNumber} onChange={(e) => setC("regNumber", e.target.value)} placeholder="RS-CM-2026-XXXXX" />
+              </Field>
+              <Field label="Responsable técnico">
+                <input className={inputCls} value={cf.techManager} onChange={(e) => setC("techManager", e.target.value)} placeholder="Ing. Jefe de Servicio" />
+              </Field>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-blue-600"
+                checked={settings?.flags.requerirChecklistCierre ?? false}
+                onChange={(e) => toggleFlag.mutate(e.target.checked)}
+              />
+              Requerir checklist <b>completo y firmado</b> al cerrar órdenes de trabajo
+            </label>
+            <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+              {centerMsg && (
+                <p className={`text-xs ${centerMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>{centerMsg.text}</p>
+              )}
+              <Button onClick={() => saveCenter.mutate(cf)}><Save size={15} /> Guardar centro</Button>
+            </div>
+          </div>
+        </Card>
+
         <Card title="Servidor SMTP (notificaciones por email)">
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
@@ -77,7 +158,7 @@ export default function Settings() {
               <p className="text-xs text-slate-400">
                 Sin SMTP, los avisos quedan registrados como <b>pendientes</b> aquí.
               </p>
-              <Button onClick={() => save.mutate(f)}><Save size={15} /> Guardar cambios</Button>
+              <Button onClick={() => save.mutate(f)}><Save size={15} /> Guardar SMTP</Button>
             </div>
           </div>
 
@@ -96,6 +177,21 @@ export default function Settings() {
               {msg.text}
             </p>
           )}
+        </Card>
+
+        <Card title="Copia de seguridad de la base de datos" actions={<Database size={15} className="text-slate-300" />}>
+          <p className="mb-4 text-xs text-slate-500">
+            Genera una copia completa de la BD SQLite con retención de 7 días (los backups antiguos se eliminan solos). Los archivos quedan
+            en <code className="rounded bg-slate-100 px-1">apps/api/data/backups/</code>.
+          </p>
+          <div className="flex items-center justify-between">
+            {backupMsg && (
+              <p className={`text-xs ${backupMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>{backupMsg.text}</p>
+            )}
+            <Button variant="secondary" onClick={() => backup.mutate()} disabled={backup.isPending}>
+              <Database size={15} /> {backup.isPending ? "Copiando…" : "Hacer copia ahora"}
+            </Button>
+          </div>
         </Card>
 
         <Card title={`Registro de notificaciones (${notifications?.length ?? 0})`} actions={<Paperclip size={15} className="text-slate-300" />}>

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { equipment, testResults } from "../db/schema.ts";
@@ -9,7 +9,12 @@ import { audit } from "../lib/audit.ts";
 
 export async function testRoutes(app: FastifyInstance) {
   app.get("/api/tests", { preHandler: requireAuth }, async (req) => {
-    const q = z.object({ equipmentId: z.coerce.number().int().optional() }).parse(req.query);
+    const q = z.object({
+      equipmentId: z.coerce.number().int().optional(),
+      q: z.string().optional(),
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(500).default(50),
+    }).parse(req.query);
     const base = db.select({
       id: testResults.id,
       equipmentId: testResults.equipmentId,
@@ -27,10 +32,28 @@ export async function testRoutes(app: FastifyInstance) {
       operator: testResults.operator,
     }).from(testResults).innerJoin(equipment, eq(testResults.equipmentId, equipment.id));
 
-    const rows = q.equipmentId
-      ? base.where(eq(testResults.equipmentId, q.equipmentId)).all()
-      : base.all();
-    return rows.sort((a, b) => b.testedAt.localeCompare(a.testedAt));
+    const conds = [];
+    if (q.equipmentId) conds.push(eq(testResults.equipmentId, q.equipmentId));
+    if (q.q) {
+      const p = `%${q.q.toLowerCase()}%`;
+      conds.push(
+        or(
+          like(sql`lower(${equipment.name})`, p),
+          like(sql`lower(${equipment.inventoryNo})`, p),
+          like(sql`lower(${testResults.method})`, p),
+          like(sql`lower(${testResults.operator})`, p)
+        )!
+      );
+    }
+
+    const filtered = conds.length ? base.where(and(...conds)) : base;
+    const total = filtered.all().length;
+    const items = filtered
+      .orderBy(desc(testResults.testedAt))
+      .limit(q.pageSize)
+      .offset((q.page - 1) * q.pageSize)
+      .all();
+    return { items, total, page: q.page, pageSize: q.pageSize };
   });
 
   app.post("/api/tests", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {

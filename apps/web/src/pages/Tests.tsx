@@ -1,14 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Papa from "papaparse";
-import { FileText, FileUp, Layers, Plus } from "lucide-react";
-import type { Equipment, TestResult, TestImportRow, TestTemplate } from "@biomed/shared";
+import { FileText, FileUp, Layers, Plus, Search } from "lucide-react";
+import type { Equipment, TestResult, TestImportRow, TestTemplate, Paged } from "@biomed/shared";
 import { testImportRow, TEST_METHOD } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
-import { Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
 import CertificateModal from "../components/CertificateModal";
-import { verificationCertificate } from "../utils/pdf";
 
 type TestWithEquipment = TestResult;
 
@@ -19,10 +18,17 @@ export default function Tests() {
   const [importOpen, setImportOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [certFor, setCertFor] = useState<TestResult | null>(null);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const canEdit = hasRole("admin", "tecnico");
 
-  const { data: tests } = useQuery({ queryKey: ["tests"], queryFn: () => apiGet<TestWithEquipment[]>("/api/tests") });
+  const { data: testPage } = useQuery({
+    queryKey: ["tests", q, page],
+    queryFn: () => apiGet<Paged<TestWithEquipment>>(`/api/tests?page=${page}&pageSize=25${q ? `&q=${encodeURIComponent(q)}` : ""}`),
+  });
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
+
+  const items = testPage?.items ?? [];
 
   const create = useMutation({
     mutationFn: (body: unknown) => apiPost("/api/tests", body),
@@ -45,7 +51,19 @@ export default function Tests() {
         )}
       />
 
-      {!tests || tests.length === 0 ? (
+      <div className="mb-4 flex justify-end">
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            className="w-72 rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            placeholder="Buscar equipo, inventario, prueba, técnico…"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
+          />
+        </div>
+      </div>
+
+      {items.length === 0 ? (
         <EmptyState message="Sin verificaciones registradas. Importa resultados desde tu analizador." />
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -62,7 +80,7 @@ export default function Tests() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {tests.map((t) => (
+              {items.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3 font-medium text-slate-700">{t.equipmentName}</td>
                   <td className="px-4 py-3 text-slate-500">{fmtDate(t.testedAt)}</td>
@@ -85,6 +103,7 @@ export default function Tests() {
               ))}
             </tbody>
           </table>
+          {testPage && <Pagination page={testPage.page} total={testPage.total} pageSize={testPage.pageSize} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
         </div>
       )}
 
@@ -111,8 +130,10 @@ export default function Tests() {
           type="verificacion"
           refId={certFor.id}
           title={`Certificado de verificación — ${certFor.equipmentName}`}
-          build={({ signer, signatureUrl }) =>
-            verificationCertificate({ equipment: certEquipment!, test: certFor!, signer, signatureUrl })
+          build={({ signer, signatureUrl, center }) =>
+            import("../utils/pdf").then((m) =>
+              m.verificationCertificate({ equipment: certEquipment!, test: certFor!, signer, signatureUrl, center })
+            )
           }
           onClose={() => setCertFor(null)}
         />

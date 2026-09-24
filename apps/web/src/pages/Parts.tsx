@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Minus, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
-import type { Equipment, Part, PartUsage, WorkOrder } from "@biomed/shared";
+import type { Equipment, Part, PartUsage, WorkOrder, Paged } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader } from "../components/ui";
@@ -189,7 +189,7 @@ function PartForm({ defaultValues, onDone }: { defaultValues: Part | null; onDon
 
 function OpsForm({ part, onDone }: { part: PartWithLow; onDone: () => void }) {
   const qc = useQueryClient();
-  const { data: wos } = useQuery({ queryKey: ["work-orders"], queryFn: () => apiGet<WorkOrder[]>("/api/work-orders") });
+  const { data: wos } = useQuery({ queryKey: ["work-orders"], queryFn: () => apiGet<Paged<WorkOrder>>("/api/work-orders") });
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
   const [kind, setKind] = useState<"uso" | "restock">("uso");
   const [qty, setQty] = useState("1");
@@ -236,7 +236,7 @@ function OpsForm({ part, onDone }: { part: PartWithLow; onDone: () => void }) {
             <Field label="OT vinculada (opcional)">
               <select className={inputCls} value={workOrderId} onChange={(e) => setWorkOrderId(Number(e.target.value))}>
                 <option value={0}>— Sin OT —</option>
-                {wos?.map((w) => <option key={w.id} value={w.id}>#{w.id} {w.equipmentName}</option>)}
+                {wos?.items.map((w) => <option key={w.id} value={w.id}>#{w.id} {w.equipmentName}</option>)}
               </select>
             </Field>
             <Field label="Equipo (opcional)">

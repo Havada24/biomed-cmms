@@ -16,10 +16,11 @@ export default function EquipmentList() {
   const [risk, setRisk] = useState("");
   const [dept, setDept] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [includeBaja, setIncludeBaja] = useState(false);
 
   const { data: equipment, isLoading } = useQuery({
-    queryKey: ["equipment"],
-    queryFn: () => apiGet<Equipment[]>("/api/equipment"),
+    queryKey: ["equipment", includeBaja],
+    queryFn: () => apiGet<Equipment[]>(`/api/equipment${includeBaja ? "?includeBaja=true" : ""}`),
   });
   const { data: departments } = useQuery({ queryKey: ["departments"], queryFn: () => apiGet<string[]>("/api/equipment/departments") });
 
@@ -89,6 +90,11 @@ export default function EquipmentList() {
           </select>
         </Field>
       </div>
+
+      <label className="mb-3 flex items-center gap-2 text-xs text-slate-500">
+        <input type="checkbox" checked={includeBaja} onChange={(e) => setIncludeBaja(e.target.checked)} className="h-4 w-4 accent-blue-600" />
+        Incluir equipos dados de baja (expediente archivado)
+      </label>
 
       {isLoading ? (
         <p className="text-sm text-slate-400">Cargando…</p>

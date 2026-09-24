@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   message TEXT,
   recipient TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente','enviado','error')),
+  read INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   sent_at TEXT
 );
@@ -207,6 +208,7 @@ CREATE TABLE IF NOT EXISTS certificates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   type TEXT NOT NULL CHECK (type IN ('verificacion','calibracion')),
   ref_id INTEGER NOT NULL,
+  ref_no TEXT,
   signer TEXT NOT NULL,
   stored_name TEXT NOT NULL,
   original_name TEXT NOT NULL,
@@ -221,4 +223,8 @@ sqlite.exec(ddl);
 addColumnIfMissing("work_orders", "signed_by", "signed_by TEXT");
 addColumnIfMissing("work_orders", "signed_at", "signed_at TEXT");
 addColumnIfMissing("work_orders", "signature_url", "signature_url TEXT");
+addColumnIfMissing("work_orders", "signed_hash", "signed_hash TEXT");
+addColumnIfMissing("work_orders", "pm_schedule_id", "pm_schedule_id INTEGER");
+addColumnIfMissing("notifications", "read", "read INTEGER NOT NULL DEFAULT 0");
+addColumnIfMissing("certificates", "ref_no", "ref_no TEXT");
 console.log("✅ Esquema SQLite creado/actualizado en data/biomed.db");

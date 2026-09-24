@@ -85,6 +85,7 @@ export async function pmRoutes(app: FastifyInstance) {
         source: "pm",
         createdAt: today,
         closedAt: null,
+        pmScheduleId: sched.id,
       })
       .returning()
       .get();

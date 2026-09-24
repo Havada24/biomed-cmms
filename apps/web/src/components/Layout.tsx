@@ -1,8 +1,9 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, Bell, Boxes, ClipboardList, FileSignature, Gauge, HeartPulse, History, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldCheck, TestTubes, Users } from "lucide-react";
+import { BarChart3, Bell, BookMarked, Boxes, ClipboardList, FileSignature, Gauge, HeartPulse, History, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldCheck, TestTubes, Users } from "lucide-react";
 import { useAuth } from "../auth";
 import { humanize, Badge } from "./ui";
 import AlertStrip from "./AlertStrip";
+import NotificationBell from "./NotificationBell";
 
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -14,6 +15,7 @@ const nav = [
   { to: "/calibracion", label: "Calibración 17025", icon: Gauge },
   { to: "/repuestos", label: "Repuestos", icon: Boxes },
   { to: "/contratos", label: "Contratos y garantías", icon: FileSignature },
+  { to: "/certificados", label: "Libro de certificados", icon: BookMarked },
   { to: "/informes", label: "Informes", icon: BarChart3 },
 ];
 
@@ -91,6 +93,9 @@ export default function Layout() {
         <AlertStrip />
         <div className="mx-auto max-w-7xl px-8 py-8">
           <Outlet />
+        </div>
+        <div className="fixed right-6 top-6 z-40">
+          <NotificationBell />
         </div>
       </main>
     </div>

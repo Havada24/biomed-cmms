@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Paperclip, Plus, Download, PenLine } from "lucide-react";
-import type { Equipment, WorkOrder } from "@biomed/shared";
+import type { Equipment, WorkOrder, Paged } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { useAuth } from "../auth";
-import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, humanize, inputCls, Modal, PageHeader } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, humanize, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
 import { WORK_ORDER_STATUS } from "@biomed/shared";
 import { downloadCsv } from "../utils/csv";
 import Attachments from "../components/Attachments";
@@ -15,14 +15,19 @@ export default function WorkOrders() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
   const [filter, setFilter] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [attachesFor, setAttachesFor] = useState<number | null>(null);
   const [completeFor, setCompleteFor] = useState<WorkOrder | null>(null);
   const canEdit = hasRole("admin", "tecnico");
 
-  const { data: wos, isLoading } = useQuery({
-    queryKey: ["work-orders"],
-    queryFn: () => apiGet<WorkOrder[]>("/api/work-orders"),
+  const { data: woPage, isLoading } = useQuery({
+    queryKey: ["work-orders", filter, q, page],
+    queryFn: () =>
+      apiGet<Paged<WorkOrder>>(
+        `/api/work-orders?page=${page}&pageSize=25${filter ? `&status=${filter}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`
+      ),
   });
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
 
@@ -36,16 +41,21 @@ export default function WorkOrders() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["work-orders"] }); setCreateOpen(false); },
   });
 
-  const filtered = wos?.filter((w) => !filter || w.status === filter || w.type === filter);
+  const items = woPage?.items ?? [];
 
   function exportCsv() {
-    if (!wos) return;
+    if (items.length === 0) return;
     downloadCsv(
       "ordenes-trabajo-biomed.csv",
       ["Equipo", "Tipo", "Estado", "Prioridad", "Apertura", "Cierre", "Abierta por", "Asignada a", "Descripción", "Resolución", "Coste", "Horas", "Origen"],
-      wos.map((w) => [w.equipmentName, w.type, w.status, w.priority, w.createdAt, w.closedAt, w.openedBy, w.assignedTo, w.description, w.resolution, w.cost, w.hours, w.source])
+      items.map((w) => [w.equipmentName, w.type, w.status, w.priority, w.createdAt, w.closedAt, w.openedBy, w.assignedTo, w.description, w.resolution, w.cost, w.hours, w.source])
     );
   }
+
+  const goto = (p: number) => {
+    setPage(p);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <div>
@@ -54,7 +64,7 @@ export default function WorkOrders() {
         subtitle="Correctivas, preventivas e inspecciones sobre el parque biomédico."
         actions={
           <div className="flex gap-2">
-            {wos && wos.length > 0 && (
+            {items.length > 0 && (
               <Button variant="secondary" onClick={exportCsv}>
                 <Download size={15} /> Exportar CSV
               </Button>
@@ -64,21 +74,30 @@ export default function WorkOrders() {
         }
       />
 
-      <div className="mb-4 flex gap-2">
-        {["", ...WORK_ORDER_STATUS].map((s) => (
-          <button key={s || "todos"} onClick={() => setFilter(s)} className={`rounded-full px-3 py-1 text-xs font-medium transition ${filter === s ? "bg-slate-800 text-white" : "bg-white text-slate-600 border border-slate-300 hover:bg-slate-50"}`}>
-            {s ? humanize(s) : "Todas"}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <button onClick={() => { setFilter(""); setPage(1); }} className={`rounded-full px-3 py-1 text-xs font-medium transition ${filter === "" ? "bg-slate-800 text-white" : "bg-white text-slate-600 border border-slate-300 hover:bg-slate-50"}`}>
+          Todas
+        </button>
+        {WORK_ORDER_STATUS.map((s) => (
+          <button key={s} onClick={() => { setFilter(filter === s ? "" : s); setPage(1); }} className={`rounded-full px-3 py-1 text-xs font-medium transition ${filter === s ? "bg-slate-800 text-white" : "bg-white text-slate-600 border border-slate-300 hover:bg-slate-50"}`}>
+            {humanize(s)}
           </button>
         ))}
+        <input
+          className="ml-auto w-56 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+          placeholder="Buscar equipo, inventario, descripción…"
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setPage(1); }}
+        />
       </div>
 
       {isLoading ? (
         <p className="text-sm text-slate-400">Cargando…</p>
-      ) : !filtered || filtered.length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState message="No hay órdenes con ese filtro." />
       ) : (
         <div className="space-y-3">
-          {filtered.map((wo) => (
+          {items.map((wo) => (
             <div key={wo.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
@@ -133,6 +152,8 @@ export default function WorkOrders() {
           ))}
         </div>
       )}
+
+      {woPage && <Pagination page={woPage.page} total={woPage.total} pageSize={woPage.pageSize} onChange={goto} />}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nueva orden de trabajo">
         <CreateForm equipment={equipment ?? []} onDone={(body) => create.mutate(body)} />

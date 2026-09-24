@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq, like, or, sql } from "drizzle-orm";
+import { and, eq, like, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now, addDays } from "../db/client.ts";
 import { equipment, workOrders, testResults, serviceRequests, pmSchedules } from "../db/schema.ts";
@@ -8,16 +8,18 @@ import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 export async function equipmentRoutes(app: FastifyInstance) {
-  // Listado con búsqueda y filtros
+  // Listado con búsqueda y filtros (por defecto oculta los equipos dados de baja)
   app.get("/api/equipment", { preHandler: requireAuth }, async (req) => {
     const q = z.object({
       q: z.string().optional(),
       department: z.string().optional(),
       status: z.string().optional(),
       riskClass: z.string().optional(),
+      includeBaja: z.coerce.boolean().optional(),
     }).parse(req.query);
 
     const conds = [];
+    if (!q.includeBaja) conds.push(ne(equipment.status, "baja"));
     if (q.q) {
       const p = `%${q.q.toLowerCase()}%`;
       conds.push(
@@ -120,12 +122,26 @@ export async function equipmentRoutes(app: FastifyInstance) {
     return row;
   });
 
+  // Baja blanda: archiva el equipo (status "baja") conservando su expediente.
+  // El historial (OTs, tests, avisos, certificados) se mantiene por requisito normativo.
   app.delete("/api/equipment/:id", { preHandler: requireRole("admin") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const existing = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Equipo no encontrado" });
-    db.delete(equipment).where(eq(equipment.id, id)).run();
-    audit(req.authUser!.name, "equipo_eliminado", "equipment", id, { name: existing.name });
-    return { ok: true };
+    if (existing.status === "baja") return reply.code(409).send({ error: "El equipo ya está dado de baja" });
+    const row = db.update(equipment).set({ status: "baja" }).where(eq(equipment.id, id)).returning().get();
+    audit(req.authUser!.name, "equipo_dado_de_baja", "equipment", id, { name: existing.name });
+    return { ok: true, status: row.status };
+  });
+
+  // Reactivar un equipo archivado (vuelve a estado operativo)
+  app.post("/api/equipment/:id/reactivate", { preHandler: requireRole("admin") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const existing = db.select().from(equipment).where(eq(equipment.id, id)).get();
+    if (!existing) return reply.code(404).send({ error: "Equipo no encontrado" });
+    if (existing.status !== "baja") return reply.code(409).send({ error: "El equipo no está dado de baja" });
+    const row = db.update(equipment).set({ status: "operativo" }).where(eq(equipment.id, id)).returning().get();
+    audit(req.authUser!.name, "equipo_reactivado", "equipment", id, { name: existing.name });
+    return row;
   });
 }

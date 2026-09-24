@@ -484,6 +484,35 @@ export const partUsageSchema = z.object({
 });
 export type PartUsage = z.infer<typeof partUsageSchema>;
 
+// ── Centro sanitario (configurable) ───────────────────────────────
+export const centerSettingsSchema = z.object({
+  hospitalName: z.string().default(""),
+  hospitalSubtitle: z.string().default(""),
+  regNumber: z.string().default(""),
+  techManager: z.string().default(""),
+});
+export type CenterSettings = z.infer<typeof centerSettingsSchema>;
+export const defaultCenterSettings: CenterSettings = {
+  hospitalName: "",
+  hospitalSubtitle: "",
+  regNumber: "",
+  techManager: "",
+};
+
+export const publicSettingsSchema = z.object({
+  center: centerSettingsSchema,
+  requerirChecklistCierre: z.boolean(),
+});
+export type PublicSettings = z.infer<typeof publicSettingsSchema>;
+
+// ── Respuesta paginada genérica ───────────────────────────────────
+export interface Paged<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 // ── Contratos y garantías ─────────────────────────────────────────
 export const CONTRACT_TYPES = ["mantenimiento", "garantia", "servicio"] as const;
 export type ContractType = (typeof CONTRACT_TYPES)[number];
@@ -518,12 +547,33 @@ export const certificateSchema = z.object({
   id: z.number().int(),
   type: z.enum(CERTIFICATE_TYPES),
   refId: z.number().int(),
+  refNo: z.string().nullable(),
   signer: z.string(),
   url: z.string(),
   size: z.number().int(),
   createdAt: z.string(),
 });
 export type Certificate = z.infer<typeof certificateSchema>;
+
+// Fila del "libro de certificados" (listado completo con entidad asociada)
+export const certificateBookRowSchema = certificateSchema.extend({
+  entityName: z.string().nullable(),
+});
+export type CertificateBookRow = z.infer<typeof certificateBookRowSchema>;
+
+// ── Informe de coste por equipo (TCO) ─────────────────────────────
+export const costPerEquipmentSchema = z.object({
+  equipmentId: z.number().int(),
+  name: z.string(),
+  inventoryNo: z.string().nullable(),
+  department: z.string(),
+  ots: z.number().int(),
+  horas: z.number(),
+  costeOts: z.number(),
+  costeRepuestos: z.number(),
+  costeTotal: z.number(),
+});
+export type CostPerEquipment = z.infer<typeof costPerEquipmentSchema>;
 
 // ── Dashboard ─────────────────────────────────────────────────────
 export const dashboardSchema = z.object({

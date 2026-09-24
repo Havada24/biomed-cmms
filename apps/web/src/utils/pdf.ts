@@ -1,8 +1,13 @@
-import { jsPDF } from "jspdf";
-import type { CalibrationEvent, CalibrationInstrument, Equipment, TestResult } from "@biomed/shared";
+import type { jsPDF } from "jspdf";
+import type { CalibrationEvent, CalibrationInstrument, CenterSettings, Equipment, TestResult } from "@biomed/shared";
+
+interface CenterLine {
+  hospitalName: string;
+  hospitalSubtitle: string;
+}
 
 /** Cabecera hospitalaria + marco común de certificado A4. */
-function frame(doc: jsPDF, title: string, ref: string) {
+function frame(doc: jsPDF, title: string, ref: string, center: CenterLine) {
   doc.setFillColor(13, 148, 136); // teal
   doc.rect(0, 0, 210, 30, "F");
   doc.setTextColor(255, 255, 255);
@@ -11,7 +16,11 @@ function frame(doc: jsPDF, title: string, ref: string) {
   doc.text("Servicio de Electromedicina y Reparaciones", 20, 13);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text("Hospital General Universitario · Departamento de Ingeniería Biomédica", 20, 19);
+  doc.text(
+    center.hospitalName ? `${center.hospitalName}${center.hospitalSubtitle ? ` · ${center.hospitalSubtitle}` : ""}` : "Hospital General Universitario · Departamento de Ingeniería Biomédica",
+    20,
+    19
+  );
   doc.text("ISO 9001 · RD 1616/2009 · UNE-EN 62353 · ISO/IEC 17025", 20, 24);
 
   doc.setTextColor(30, 41, 59);
@@ -92,17 +101,19 @@ function methodLabel(method: string): string {
 const passthrough = (raw: string) => raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Certificado de verificación de seguridad eléctrica UNE-EN 62353. */
-export function verificationCertificate(opts: {
+export async function verificationCertificate(opts: {
   equipment: Equipment;
   test: TestResult;
   signer: string;
   signatureUrl: string | null;
   ref?: string;
-}): jsPDF {
+  center?: CenterSettings;
+}): Promise<jsPDF> {
+  const { jsPDF } = await import("jspdf");
   const { equipment: e, test, signer, signatureUrl } = opts;
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const ref = opts.ref ?? `VER-${String(test.id).padStart(4, "0")}-${new Date(test.testedAt).getFullYear()}`;
-  frame(doc, "CERTIFICADO DE VERIFICACIÓN DE SEGURIDAD ELÉCTRICA", ref);
+  frame(doc, "CERTIFICADO DE VERIFICACIÓN DE SEGURIDAD ELÉCTRICA", ref, opts.center ?? { hospitalName: "", hospitalSubtitle: "" });
   doc.text("Norma de referencia: UNE-EN 62353 (ensayos en servicio de equipos eléctricos médicos)", 105, 60, { align: "center" });
 
   blockTitle(doc, "EQUIPO VERIFICADO", 74);
@@ -184,17 +195,19 @@ export function verificationCertificate(opts: {
 }
 
 /** Certificado de calibración de instrumento de medida (ISO/IEC 17025). */
-export function calibrationCertificate(opts: {
+export async function calibrationCertificate(opts: {
   instrument: CalibrationInstrument;
   event: CalibrationEvent;
   signer: string;
   signatureUrl: string | null;
   ref?: string;
-}): jsPDF {
+  center?: CenterSettings;
+}): Promise<jsPDF> {
+  const { jsPDF } = await import("jspdf");
   const { instrument: i, event, signer, signatureUrl } = opts;
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const ref = opts.ref ?? event.certificateNo ?? `CAL-${String(event.id).padStart(4, "0")}`;
-  frame(doc, "CERTIFICADO DE CALIBRACIÓN DE INSTRUMENTO", ref);
+  frame(doc, "CERTIFICADO DE CALIBRACIÓN DE INSTRUMENTO", ref, opts.center ?? { hospitalName: "", hospitalSubtitle: "" });
   doc.text("Trazabilidad metrológica conforme a ISO/IEC 17025", 105, 60, { align: "center" });
 
   blockTitle(doc, "INSTRUMENTO CALIBRADO", 74);

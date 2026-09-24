@@ -11,10 +11,12 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const pms = db.select().from(pmSchedules).all();
     const reqs = db.select().from(serviceRequests).all();
 
-    const byStatus = (s: string) => eqs.filter((e) => e.status === s).length;
+    // Exclusión de equipos dados de baja (expediente archivado)
+    const activos = eqs.filter((e) => e.status !== "baja");
+    const byStatus = (s: string) => activos.filter((e) => e.status === s).length;
 
     const porServicio: Record<string, number> = {};
-    for (const e of eqs) porServicio[e.department] = (porServicio[e.department] ?? 0) + 1;
+    for (const e of activos) porServicio[e.department] = (porServicio[e.department] ?? 0) + 1;
 
     const abiertas = wos.filter((w) => !["completada", "cancelada"].includes(w.status));
     const completadas = wos.filter((w) => w.closedAt);
@@ -61,7 +63,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const abiertos = reqs.filter((r) => r.status === "abierto").length;
 
     return {
-      equipment: { total: eqs.length, operativo: byStatus("operativo"), averiado: byStatus("averiado"), enMantenimiento: byStatus("en_mantenimiento"), porServicio },
+      equipment: { total: activos.length, operativo: byStatus("operativo"), averiado: byStatus("averiado"), enMantenimiento: byStatus("en_mantenimiento"), porServicio },
       workOrders: { abiertas: abiertas.length, completadasMes, mttrHoras: Math.round(mttrHoras * 10) / 10, mtbfDias: Math.round(mtbfDias * 10) / 10, costeMedio },
       pm: { cumplimiento, alDia, proximo, vencido },
       requests: { abiertos },

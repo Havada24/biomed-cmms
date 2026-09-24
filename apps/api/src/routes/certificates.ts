@@ -1,10 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import fs from "node:fs";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
-import { certificates } from "../db/schema.ts";
+import {
+  certificates,
+  equipment,
+  calibrationEvents,
+  calibrationInstruments,
+  testResults,
+} from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { uploadsDir } from "./attachments.ts";
@@ -15,6 +21,50 @@ function fieldValue(v: unknown): string {
   if (typeof v === "string") return v;
   if (v && typeof v === "object" && "value" in (v as object)) return String((v as { value: unknown }).value);
   return "";
+}
+
+/** Etiqueta del equipo/instrumento asociado a un certificado (para el libro). */
+function entityOf(type: "verificacion" | "calibracion", refId: number): { entityName: string | null } | null {
+  if (type === "verificacion") {
+    const t = db.select().from(testResults).where(eq(testResults.id, refId)).get();
+    if (!t) return null;
+    const eqRow = db.select().from(equipment).where(eq(equipment.id, t.equipmentId)).get();
+    return { entityName: eqRow ? `${eqRow.name} (${eqRow.inventoryNo ?? eqRow.serial})` : `Equipo #${t.equipmentId}` };
+  }
+  const ev = db.select().from(calibrationEvents).where(eq(calibrationEvents.id, refId)).get();
+  if (!ev) return null;
+  const inst = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, ev.instrumentId)).get();
+  return { entityName: inst ? `${inst.name} (serie ${inst.serial})` : `Instrumento #${ev.instrumentId}` };
+}
+
+/** Numeración de certificado por equipo: VER-{inv}-{año}-{NNN} / CAL-{serie}-{año}-{NNN}. */
+function buildRefNo(type: "verificacion" | "calibracion", refId: number): string {
+  const year = new Date().getFullYear();
+  let code = "???";
+
+  if (type === "verificacion") {
+    const t = db.select().from(testResults).where(eq(testResults.id, refId)).get();
+    if (t) {
+      const eqRow = db.select().from(equipment).where(eq(equipment.id, t.equipmentId)).get();
+      code = eqRow?.inventoryNo ?? eqRow?.serial ?? `E${t.equipmentId}`;
+    }
+  } else {
+    const ev = db.select().from(calibrationEvents).where(eq(calibrationEvents.id, refId)).get();
+    if (ev) {
+      const inst = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, ev.instrumentId)).get();
+      code = inst?.serial ?? `I${ev.instrumentId}`;
+    }
+  }
+
+  // Secuencia: cuántos certificados del mismo equipo (misma entidad) existen ya
+  const all = db.select().from(certificates).all();
+  const sameEntity = all.filter((c) => {
+    if (c.type !== type) return false;
+    return entityOf(type, c.refId)?.entityName === entityOf(type, refId)?.entityName;
+  }).length;
+
+  const prefix = type === "verificacion" ? "VER" : "CAL";
+  return `${prefix}-${code}-${year}-${String(sameEntity + 1).padStart(3, "0")}`;
 }
 
 const toPublic = (r: typeof certificates.$inferSelect) => ({ ...r, url: `/uploads/${r.storedName}` });
@@ -28,6 +78,27 @@ export async function certificateRoutes(app: FastifyInstance) {
     if (!q.success) return [];
     const rows = db.select().from(certificates).where(eq(certificates.type, q.data.type)).all();
     return rows.filter((c) => c.refId === q.data.refId).map(toPublic).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+
+  // Libro de certificados: listado completo paginado con la entidad asociada
+  app.get("/api/certificates/book", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
+    const q = z
+      .object({
+        type: z.enum(["verificacion", "calibracion"]).optional(),
+        q: z.string().optional(),
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(200).default(50),
+      })
+      .parse(req.query);
+
+    let rows = db.select().from(certificates).orderBy(desc(certificates.createdAt)).all();
+    if (q.type) rows = rows.filter((c) => c.type === q.type);
+    const withEntity = rows.map((c) => ({ ...toPublic(c), entityName: entityOf(c.type, c.refId)?.entityName ?? null }));
+    const needle = q.q?.toLowerCase();
+    const filtered = needle ? withEntity.filter((r) => (r.entityName ?? "").toLowerCase().includes(needle) || (r.refNo ?? "").toLowerCase().includes(needle) || r.signer.toLowerCase().includes(needle)) : withEntity;
+    const total = filtered.length;
+    const items = filtered.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
+    return { items, total, page: q.page, pageSize: q.pageSize };
   });
 
   // Subir el PDF de certificado generado (multipart) + auditar
@@ -53,6 +124,7 @@ export async function certificateRoutes(app: FastifyInstance) {
       .values({
         type: meta.data.type,
         refId: meta.data.refId,
+        refNo: buildRefNo(meta.data.type, meta.data.refId),
         signer: meta.data.signer,
         storedName,
         originalName: part.filename.slice(0, 200),
@@ -65,6 +137,7 @@ export async function certificateRoutes(app: FastifyInstance) {
     audit(req.authUser!.name, "certificado_generado", meta.data.type, meta.data.refId, {
       signer: meta.data.signer,
       file: storedName,
+      refNo: row.refNo,
     });
     return reply.code(201).send(toPublic(row));
   });

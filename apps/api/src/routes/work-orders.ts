@@ -1,11 +1,13 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { equipment, woChecklistItems, workOrders } from "../db/schema.ts";
 import { workOrderInputSchema, WORK_ORDER_STATUS } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
+import { getFlag } from "../lib/settings.ts";
 
 const woColumns = {
   id: workOrders.id,
@@ -33,6 +35,9 @@ export async function workOrderRoutes(app: FastifyInstance) {
       status: z.string().optional(),
       type: z.string().optional(),
       equipmentId: z.coerce.number().int().optional(),
+      q: z.string().optional(),
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(500).default(50),
     }).parse(req.query);
 
     const base = db.select({ ...woColumns, equipmentName: equipment.name }).from(workOrders).innerJoin(equipment, eq(workOrders.equipmentId, equipment.id));
@@ -41,9 +46,26 @@ export async function workOrderRoutes(app: FastifyInstance) {
     if (q.status) conds.push(eq(workOrders.status, q.status as never));
     if (q.type) conds.push(eq(workOrders.type, q.type as never));
     if (q.equipmentId) conds.push(eq(workOrders.equipmentId, q.equipmentId));
+    if (q.q) {
+      const p = `%${q.q.toLowerCase()}%`;
+      conds.push(
+        or(
+          like(sql`lower(${equipment.name})`, p),
+          like(sql`lower(${equipment.inventoryNo})`, p),
+          like(sql`lower(${workOrders.description})`, p),
+          like(sql`lower(${workOrders.resolution})`, p)
+        )!
+      );
+    }
 
-    const rows = conds.length ? base.where(and(...conds)).all() : base.all();
-    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const filtered = conds.length ? base.where(and(...conds)) : base;
+    const total = filtered.all().length;
+    const rows = filtered
+      .orderBy(desc(workOrders.createdAt))
+      .limit(q.pageSize)
+      .offset((q.page - 1) * q.pageSize)
+      .all();
+    return { items: rows, total, page: q.page, pageSize: q.pageSize };
   });
 
   app.post("/api/work-orders", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
@@ -153,7 +175,35 @@ export async function workOrderRoutes(app: FastifyInstance) {
       }
     }
 
+    // Flag configurable: si el centro lo exige, no se puede cerrar con pasos pendientes
+    if (getFlag("requerir_checklist_cierre", false)) {
+      const allChecklist = db.select().from(woChecklistItems).where(eq(woChecklistItems.workOrderId, id)).all();
+      const submittedIds = new Set((body.data.checks ?? []).map((c) => c.id));
+      const pendientes = allChecklist.filter((c) => {
+        if (submittedIds.has(c.id)) return !body.data.checks!.find((s) => s.id === c.id)!.done;
+        return !c.done;
+      });
+      if (pendientes.length > 0) {
+        return reply.code(400).send({
+          error: "El centro exige completar el checklist antes de cerrar la OT",
+          details: { pendientes: pendientes.map((c) => c.label) },
+        });
+      }
+    }
+
     const closedAt = now();
+    const payload = {
+      workOrderId: id,
+      resolution: body.data.resolution,
+      hours: body.data.hours ?? null,
+      cost: body.data.cost ?? null,
+      signedBy: body.data.signedBy,
+      signedAt: closedAt,
+      checks: body.data.checks ?? null,
+    };
+    // Hash SHA-256 del contenido firmado: la firma queda vinculada de forma verificable
+    const signedHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+
     const row = db
       .update(workOrders)
       .set({
@@ -165,6 +215,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
         signedBy: body.data.signedBy,
         signedAt: closedAt,
         signatureUrl: body.data.signatureUrl,
+        signedHash,
       })
       .where(eq(workOrders.id, id))
       .returning()
@@ -175,8 +226,9 @@ export async function workOrderRoutes(app: FastifyInstance) {
       signedAt: closedAt,
       cost: body.data.cost ?? null,
       hours: body.data.hours ?? null,
+      signedHash: signedHash.slice(0, 16),
     });
-    return row;
+    return { ...row, signedHash };
   });
 
   // Cancelar OT

@@ -6,6 +6,7 @@ import { equipment, parts, partUsages, workOrders } from "../db/schema.ts";
 import { partInputSchema, partUsageSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
+import { notifyInApp } from "../lib/notify.ts";
 
 export async function partRoutes(app: FastifyInstance) {
   // Listado de repuestos con stock y alerta de mínimo
@@ -71,6 +72,11 @@ export async function partRoutes(app: FastifyInstance) {
 
     db.update(parts).set({ stock: part.stock - body.data.qty }).where(eq(parts.id, id)).run();
     audit(req.authUser!.name, "repuesto_consumido", "part", id, { qty: body.data.qty, workOrderId: body.data.workOrderId, remaining: part.stock - body.data.qty });
+
+    // Alerta in-app inmediata si el stock queda bajo el mínimo
+    if (part.stock - body.data.qty < part.minStock) {
+      notifyInApp("repuesto_bajo_minimo", `Repuesto bajo mínimo: ${part.name}`, `Stock: ${part.stock - body.data.qty} ${part.unit} · mínimo ${part.minStock} ${part.unit}`, ["tecnico", "admin"]);
+    }
 
     return reply.code(201).send({ usage: row, remaining: part.stock - body.data.qty, partName: part.name });
   });

@@ -8,7 +8,6 @@ import {
   Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader,
 } from "../components/ui";
 import CertificateModal from "../components/CertificateModal";
-import { calibrationCertificate } from "../utils/pdf";
 
 type InstWithState = CalibrationInstrument & { state: "al_dia" | "proximo" | "vencido" };
 const iconByState = { al_dia: "🟢", proximo: "🟡", vencido: "🔴" };
@@ -182,8 +181,10 @@ export default function Calibration() {
           type="calibracion"
           refId={certFor.event.id}
           title={`Certificado de calibración — ${certFor.instrument.name}`}
-          build={({ signer, signatureUrl }) =>
-            calibrationCertificate({ instrument: certFor!.instrument, event: certFor!.event, signer, signatureUrl })
+          build={({ signer, signatureUrl, center }) =>
+            import("../utils/pdf").then((m) =>
+              m.calibrationCertificate({ instrument: certFor!.instrument, event: certFor!.event, signer, signatureUrl, center })
+            )
           }
           onClose={() => setCertFor(null)}
         />

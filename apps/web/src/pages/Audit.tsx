@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AuditLog } from "@biomed/shared";
+import type { AuditLog, Paged } from "@biomed/shared";
 import { apiGet } from "../api";
-import { Card, EmptyState, humanize, PageHeader } from "../components/ui";
+import { Card, EmptyState, humanize, PageHeader, Pagination } from "../components/ui";
 
 const ENTITY_LABELS: Record<string, string> = {
   equipment: "Equipo",
@@ -21,13 +21,17 @@ const ENTITY_LABELS: Record<string, string> = {
 export default function Audit() {
   const [entity, setEntity] = useState<string>("");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
 
-  const { data: log, isLoading } = useQuery({
-    queryKey: ["audit", entity],
-    queryFn: () => apiGet<AuditLog[]>(`/api/audit${entity ? `?entityType=${entity}` : ""}`),
+  const { data, isLoading } = useQuery({
+    queryKey: ["audit", entity, q, page],
+    queryFn: () =>
+      apiGet<Paged<AuditLog>>(
+        `/api/audit?page=${page}&pageSize=50${entity ? `&entityType=${entity}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`
+      ),
   });
 
-  const filtered = log?.filter((l) => !q || `${l.actor} ${l.action}`.toLowerCase().includes(q.toLowerCase()));
+  const log = data?.items ?? [];
 
   return (
     <div>
@@ -37,16 +41,16 @@ export default function Audit() {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <select className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm" value={entity} onChange={(e) => setEntity(e.target.value)}>
+        <select className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm" value={entity} onChange={(e) => { setEntity(e.target.value); setPage(1); }}>
           <option value="">Todas las entidades</option>
           {Object.entries(ENTITY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <input className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm" placeholder="Buscar por actor o acción…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm" placeholder="Buscar por actor, acción o detalle…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
       </div>
 
       {isLoading ? (
         <p className="text-sm text-slate-400">Cargando…</p>
-      ) : !filtered || filtered.length === 0 ? (
+      ) : log.length === 0 ? (
         <EmptyState message="Sin entradas de auditoría con ese filtro." />
       ) : (
         <Card>
@@ -61,7 +65,7 @@ export default function Audit() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((l) => (
+              {log.map((l) => (
                 <tr key={l.id}>
                   <td className="px-3 py-2 whitespace-nowrap text-slate-500">{new Date(l.createdAt).toLocaleString("es-ES")}</td>
                   <td className="px-3 py-2 font-medium text-slate-800">{l.actor}</td>
@@ -76,6 +80,7 @@ export default function Audit() {
               ))}
             </tbody>
           </table>
+          {data && <Pagination page={data.page} total={data.total} pageSize={data.pageSize} onChange={setPage} />}
         </Card>
       )}
     </div>

@@ -1,19 +1,27 @@
 import { useRef } from "react";
 
+export interface SignatureResult {
+  /** PNG dataURL de la firma, o null si está vacía. */
+  dataUrl: string | null;
+  /** Número de trazos dibujados (para exigir firma mínima). */
+  strokes: number;
+}
+
 /**
  * Pad de firma digital con canvas nativo (sin dependencias).
- * Emite el dataURL PNG de la firma (o null al borrarla).
+ * Emite { dataUrl, strokes } en cada trazo. Un trazo = cada pen-down.
  */
 export default function SignaturePad({
   onChange,
   height = 110,
 }: {
-  onChange: (dataUrl: string | null) => void;
+  onChange: (result: SignatureResult) => void;
   height?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const last = useRef<{ x: number; y: number } | null>(null);
+  const strokesRef = useRef(0);
 
   const setup = () => {
     const c = canvasRef.current;
@@ -48,7 +56,7 @@ export default function SignaturePad({
   };
 
   const emit = () => {
-    onChange(canvasRef.current!.toDataURL("image/png"));
+    onChange({ dataUrl: canvasRef.current!.toDataURL("image/png"), strokes: strokesRef.current });
   };
 
   const clear = () => {
@@ -58,7 +66,8 @@ export default function SignaturePad({
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, c.width, c.height);
     last.current = null;
-    onChange(null);
+    strokesRef.current = 0;
+    onChange({ dataUrl: null, strokes: 0 });
   };
 
   return (
@@ -73,6 +82,7 @@ export default function SignaturePad({
         onPointerDown={(e) => {
           drawing.current = true;
           last.current = null;
+          strokesRef.current += 1;
           drawTo(pos(e));
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
         }}
@@ -93,7 +103,7 @@ export default function SignaturePad({
         }}
       />
       <div className="mt-1 flex items-center justify-between text-xs">
-        <span className="text-slate-400">Firme aquí con el ratón o el dedo</span>
+        <span className="text-slate-400">Firme aquí con el ratón o el dedo (mínimo 2 trazos)</span>
         <button type="button" onClick={clear} className="text-slate-500 hover:text-slate-700">
           Borrar
         </button>
