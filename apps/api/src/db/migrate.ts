@@ -215,6 +215,25 @@ CREATE TABLE IF NOT EXISTS certificates (
   size INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  part_id INTEGER NOT NULL REFERENCES parts(id),
+  qty INTEGER NOT NULL,
+  unit_price REAL,
+  state TEXT NOT NULL DEFAULT 'pedido' CHECK (state IN ('pedido','recibido','cancelado')),
+  requested_by TEXT NOT NULL,
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  received_at TEXT
+);
+CREATE TABLE IF NOT EXISTS share_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL UNIQUE,
+  label TEXT,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
 `;
 
 sqlite.exec(ddl);

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Plus, Search, Download } from "lucide-react";
+import { Plus, QrCode, Search, Download } from "lucide-react";
 import type { Equipment } from "@biomed/shared";
 import { apiGet } from "../api";
 import { useAuth } from "../auth";
@@ -117,7 +117,12 @@ export default function EquipmentList() {
               {filtered.map((e) => (
                 <tr key={e.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
-                    <Link to={`/equipos/${e.id}`} className="font-medium text-blue-700 hover:underline">{e.name}</Link>
+                    <div className="flex items-center gap-2">
+                      <Link to={`/equipos/${e.id}`} className="font-medium text-blue-700 hover:underline">{e.name}</Link>
+                      <Link to={`/equipos/${e.id}`} title="Ver etiqueta QR imprimible del equipo">
+                        <QrCode size={14} className="text-slate-300 transition hover:text-blue-600" />
+                      </Link>
+                    </div>
                     <p className="text-xs text-slate-400">{e.category}</p>
                   </td>
                   <td className="px-4 py-3 text-slate-600">{e.brand} <span className="text-slate-400">{e.model}</span></td>

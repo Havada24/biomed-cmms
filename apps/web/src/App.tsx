@@ -19,6 +19,7 @@ import Contracts from "./pages/Contracts";
 import Certificates from "./pages/Certificates";
 import Audit from "./pages/Audit";
 import AvisoPublico from "./pages/AvisoPublico";
+import Compartido from "./pages/Compartido";
 import Layout from "./components/Layout";
 
 function RequireAuth() {
@@ -41,6 +42,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/aviso" element={<AvisoPublico />} />
+      <Route path="/compartido/:token" element={<Compartido />} />
       <Route element={<RequireAuth />}>
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />

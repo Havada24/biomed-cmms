@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Boxes, CheckCircle2, Clock, Euro, Printer, Wrench } from "lucide-react";
-import type { CostPerEquipment, Reports } from "@biomed/shared";
+import { BarChart3, Boxes, CheckCircle2, Clock, Euro, FileCheck2, Gauge, Printer, ShieldAlert, Wrench } from "lucide-react";
+import type { AnualRd1616, CostPerEquipment, FiabilidadRow, Reports } from "@biomed/shared";
 import { apiGet } from "../api";
 import { Badge, Card, EmptyState, fmtMoney, PageHeader } from "../components/ui";
 
@@ -137,6 +137,11 @@ export default function Reports() {
       <div className="mt-6">
         <CostPerEquipmentCard />
       </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <AnualRd1616Card />
+        <FiabilidadCard />
+      </div>
     </div>
   );
 }
@@ -190,6 +195,118 @@ function CostPerEquipmentCard() {
           </table>
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Informe anual RD 1616/2009: cobertura de verificaciones de seguridad por servicio. */
+function AnualRd1616Card() {
+  const { data: anual } = useQuery({
+    queryKey: ["reports-anual"],
+    queryFn: () => apiGet<AnualRd1616>("/api/reports/anual-rd1616"),
+  });
+
+  if (!anual) {
+    return (
+      <Card title="Informe anual RD 1616/2009" actions={<FileCheck2 size={15} className="text-slate-300" />}>
+        <EmptyState message="Calculando cobertura del año en curso…" />
+      </Card>
+    );
+  }
+
+  return (
+    <Card title={`Informe anual de verificaciones — ${anual.year}`} actions={<FileCheck2 size={15} className="text-slate-300" />}>
+      <p className="mb-3 text-xs text-slate-500">
+        Equipos electromédicos verificados en el año en curso por servicio (RD 1616/2009, art. 12 · verificación periódica). Útil para
+        justificar el cumplimiento del plan anual ante el órgano competente.
+      </p>
+      <table className="w-full text-left text-sm">
+        <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+          <tr>
+            <th className="px-3 py-2">Servicio</th>
+            <th className="px-3 py-2 text-right">Total</th>
+            <th className="px-3 py-2 text-right">Verificados</th>
+            <th className="px-3 py-2 text-right">Pendientes</th>
+            <th className="px-3 py-2 text-right">% cobertura</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {anual.porServicio.map((r) => (
+            <tr key={r.department} className="hover:bg-slate-50">
+              <td className="px-3 py-2 font-medium text-slate-700">{r.department}</td>
+              <td className="px-3 py-2 text-right text-slate-600">{r.total}</td>
+              <td className="px-3 py-2 text-right text-slate-600">{r.verificados}</td>
+              <td className="px-3 py-2 text-right text-slate-600">{r.pendientes}</td>
+              <td className="px-3 py-2 text-right">
+                <Badge status={r.pct >= 90 ? "operativo" : r.pct >= 60 ? "proximo" : "averiado"}>{r.pct.toLocaleString("es-ES")}%</Badge>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="border-t border-slate-200">
+          <tr className="bg-slate-50 font-semibold text-slate-800">
+            <td className="px-3 py-2">Total</td>
+            <td className="px-3 py-2 text-right">{anual.totales.total}</td>
+            <td className="px-3 py-2 text-right">{anual.totales.verificados}</td>
+            <td className="px-3 py-2 text-right">{anual.totales.pendientes}</td>
+            <td className="px-3 py-2 text-right">{anual.totales.pct.toLocaleString("es-ES")}%</td>
+          </tr>
+        </tfoot>
+      </table>
+    </Card>
+  );
+}
+
+/** Fiabilidad por clase de riesgo: MTBF/MTTR y tasa de averías por equipo. */
+function FiabilidadCard() {
+  const { data: rows } = useQuery({
+    queryKey: ["reports-fiabilidad"],
+    queryFn: () => apiGet<FiabilidadRow[]>("/api/reports/fiabilidad"),
+  });
+  const labels: Record<string, string> = { alto: "Riesgo alto", medio: "Riesgo medio", bajo: "Riesgo bajo" };
+
+  return (
+    <Card title="Fiabilidad por clase de riesgo" actions={<Gauge size={15} className="text-slate-300" />}>
+      <p className="mb-3 text-xs text-slate-500">
+        MTBF (días entre averías) y MTTR (horas por avería) por clase de riesgo. Justifica renovación de equipos y el ajuste del plan
+        preventivo.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-3 py-2">Clase</th>
+              <th className="px-3 py-2 text-right">Equipos</th>
+              <th className="px-3 py-2 text-right">Averías</th>
+              <th className="px-3 py-2 text-right">Horas</th>
+              <th className="px-3 py-2 text-right">MTBF</th>
+              <th className="px-3 py-2 text-right">MTTR</th>
+              <th className="px-3 py-2 text-right">Tasa</th>
+              <th className="px-3 py-2 text-right">Repuestos</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows?.map((r) => (
+              <tr key={r.riskClass} className="hover:bg-slate-50">
+                <td className="px-3 py-2">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                    <ShieldAlert size={13} className={r.riskClass === "alto" ? "text-rose-500" : r.riskClass === "medio" ? "text-amber-500" : "text-emerald-500"} />
+                    {labels[r.riskClass] ?? r.riskClass}
+                  </span>
+                  {r.riskClass === "alto" && r.tasaAverias > 1 && <Badge status="averiado">Revisar</Badge>}
+                </td>
+                <td className="px-3 py-2 text-right text-slate-600">{r.equipos}</td>
+                <td className="px-3 py-2 text-right text-slate-600">{r.averias}</td>
+                <td className="px-3 py-2 text-right text-slate-600">{r.horasMantenimiento}</td>
+                <td className="px-3 py-2 text-right text-slate-600">{r.mtbfDias != null ? `${r.mtbfDias} d` : "—"}</td>
+                <td className="px-3 py-2 text-right text-slate-600">{r.mttrHoras != null ? `${r.mttrHoras} h` : "—"}</td>
+                <td className="px-3 py-2 text-right text-slate-600">{r.tasaAverias} /eq·año</td>
+                <td className="px-3 py-2 text-right text-slate-600">{fmtMoney(r.costeRepuestos)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }

@@ -16,6 +16,8 @@ import {
   parts,
   partUsages,
   contracts,
+  purchaseOrders,
+  shareLinks,
   auditLog,
 } from "./schema.ts";
 import { sql } from "drizzle-orm";
@@ -270,6 +272,19 @@ async function seed() {
     { supplier: "Cromasa (gases medicinales)", type: "servicio", equipmentId: eqs[3].id, description: "Soporte técnico de ventilación Dräger", startDate: "2025-03-01", endDate: addDays(t, 80), annualCost: 12000, notes: null, createdAt: t },
   ]).run();
   console.log("📄 3 contratos sembrados");
+
+  // ── Pedidos de compra de repuestos ───────────────────────────────
+  db.insert(purchaseOrders).values([
+    { partId: partRows[4].id, qty: 2, unitPrice: 340, state: "pedido", requestedBy: "Ana Admin", notes: "Reposición electroválvula (stock 0)", createdAt: addDays(t, 3), receivedAt: null },
+    { partId: partRows[1].id, qty: 10, unitPrice: 18, state: "recibido", requestedBy: "Luis Técnico", notes: "Electrodos pediátricos", createdAt: addDays(t, 12), receivedAt: addDays(t, 10) },
+  ]).run();
+  console.log("🛒 2 pedidos de compra sembrados");
+
+  // ── Enlace de auditoría externa demo (caduca en 30 días) ─────────
+  db.insert(shareLinks).values([
+    { token: "demo-auditor-2026", label: "Auditoría externa demo", expiresAt: addDays(t, 30), createdAt: t, createdBy: "Ana Admin" },
+  ]).run();
+  console.log("🔗 1 enlace de auditoría sembrado");
 
   // ── Log de auditoría demo ────────────────────────────────────────
   db.insert(auditLog).values([

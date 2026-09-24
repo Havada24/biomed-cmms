@@ -602,3 +602,73 @@ export const dashboardSchema = z.object({
   }),
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;
+// ── Pedidos de compra de repuestos ────────────────────────────────
+export const PURCHASE_ORDER_STATES = ["pedido", "recibido", "cancelado"] as const;
+export type PurchaseOrderState = (typeof PURCHASE_ORDER_STATES)[number];
+
+export const purchaseOrderSchema = z.object({
+  id: z.number().int(),
+  partId: z.number().int(),
+  partName: z.string().nullable(),
+  qty: z.number().int().positive(),
+  unitPrice: z.number().nonnegative().nullable(),
+  state: z.enum(PURCHASE_ORDER_STATES),
+  requestedBy: z.string(),
+  notes: z.string().nullable(),
+  createdAt: z.string(),
+  receivedAt: z.string().nullable(),
+});
+export type PurchaseOrder = z.infer<typeof purchaseOrderSchema>;
+export const purchaseOrderInputSchema = z.object({
+  partId: z.number().int(),
+  qty: z.number().int().positive(),
+  unitPrice: z.number().nonnegative().nullable().optional(),
+  notes: z.string().nullable().optional(),
+});
+export type PurchaseOrderInput = z.infer<typeof purchaseOrderInputSchema>;
+
+// ── Enlaces de auditoría externa (solo lectura) ───────────────────
+export const shareLinkSchema = z.object({
+  id: z.number().int(),
+  token: z.string(),
+  label: z.string().nullable(),
+  expiresAt: z.string(),
+  createdAt: z.string(),
+  createdBy: z.string(),
+});
+export type ShareLink = z.infer<typeof shareLinkSchema>;
+
+// ── Fiabilidad por clase de riesgo ────────────────────────────────
+export const fiabilidadRowSchema = z.object({
+  riskClass: z.string(),
+  equipos: z.number().int(),
+  averias: z.number().int(),
+  otsCorrectivas: z.number().int(),
+  horasMantenimiento: z.number(),
+  mtbfDias: z.number().nullable(),
+  mttrHoras: z.number().nullable(),
+  tasaAverias: z.number(), // averías por equipo y año (estimado 1 año)
+  costeRepuestos: z.number(),
+});
+export type FiabilidadRow = z.infer<typeof fiabilidadRowSchema>;
+
+// ── Informe anual RD 1616/2009 ────────────────────────────────────
+export const anualRd1616Schema = z.object({
+  year: z.number().int(),
+  porServicio: z.array(
+    z.object({
+      department: z.string(),
+      total: z.number().int(),
+      verificados: z.number().int(),
+      pendientes: z.number().int(),
+      pct: z.number(),
+    })
+  ),
+  totales: z.object({
+    total: z.number().int(),
+    verificados: z.number().int(),
+    pendientes: z.number().int(),
+    pct: z.number(),
+  }),
+});
+export type AnualRd1616 = z.infer<typeof anualRd1616Schema>;

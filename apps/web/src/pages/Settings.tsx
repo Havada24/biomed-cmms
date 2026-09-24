@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Database, Mail, Paperclip, Save, Send } from "lucide-react";
-import type { CenterSettings, Notification, SmtpSettings } from "@biomed/shared";
+import { Building2, ClipboardCopy, Database, Link2, Mail, Paperclip, Plus, Save, Send, XCircle } from "lucide-react";
+import type { CenterSettings, Notification, ShareLink, SmtpSettings } from "@biomed/shared";
 import { defaultCenterSettings, defaultSmtpSettings } from "@biomed/shared";
 import { apiGet, apiPost, apiPut } from "../api";
-import { Badge, Button, Card, Field, fmtDate, inputCls, PageHeader } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
 
 type SettingsResponse = {
   smtp: SmtpSettings;
@@ -218,6 +218,144 @@ export default function Settings() {
           )}
         </Card>
       </div>
+
+      <div className="mt-6">
+        <ShareLinksCard />
+      </div>
     </div>
+  );
+}
+
+/** Enlaces de auditoría externa (solo lectura, caducables). */
+function ShareLinksCard() {
+  const qc = useQueryClient();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const { data: links } = useQuery({
+    queryKey: ["share-links"],
+    queryFn: () => apiGet<Array<ShareLink & { expirado: boolean }>>("/api/share-links"),
+  });
+
+  const inval = () => {
+    qc.invalidateQueries({ queryKey: ["share-links"] });
+  };
+
+  const revoke = useMutation({
+    mutationFn: (id: number) => apiPost(`/api/share-links/${id}/revoke`),
+    onSuccess: () => {
+      inval();
+      setMsg({ ok: true, text: "Enlace revocado: ya no será accesible." });
+    },
+    onError: (e) => setMsg({ ok: false, text: (e as Error).message }),
+  });
+
+  const copy = async (token: string) => {
+    const url = `${window.location.origin}/compartido/${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setMsg({ ok: true, text: "Enlace copiado al portapapeles." });
+    } catch {
+      setMsg({ ok: true, text: url });
+    }
+  };
+
+  return (
+    <Card title="Enlaces de auditoría externa (solo lectura)" actions={<Link2 size={15} className="text-slate-300" />}>
+      <p className="mb-3 text-xs text-slate-500">
+        Genera un enlace temporal y caducable para que un auditor externo vea el parque, el informe anual RD 1616/2009 y el libro de
+        certificados, <b>sin cuenta de usuario</b> y sin acceso de escritura. Formato: <code className="rounded bg-slate-100 px-1">/compartido/:token</code>.
+      </p>
+      <div className="mb-4">
+        <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Crear enlace</Button>
+      </div>
+
+      {msg && <p className={`mb-3 rounded-lg px-3 py-2 text-xs ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{msg.text}</p>}
+
+      {!links || links.length === 0 ? (
+        <EmptyState message="Sin enlaces de auditoría. Créalos cuando necesites acceso externo." />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-2">Etiqueta / Token</th>
+                <th className="px-3 py-2">Creado por</th>
+                <th className="px-3 py-2">Caduca</th>
+                <th className="px-3 py-2">Estado</th>
+                <th className="px-3 py-2 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {links.map((l) => (
+                <tr key={l.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2">
+                    <p className="font-medium text-slate-700">{l.label ?? "Enlace de auditoría"}</p>
+                    <p className="font-mono text-[11px] text-slate-400">{l.token.slice(0, 14)}…</p>
+                  </td>
+                  <td className="px-3 py-2 text-slate-600">{l.createdBy}</td>
+                  <td className="px-3 py-2 text-slate-500">{fmtDate(l.expiresAt)}</td>
+                  <td className="px-3 py-2">
+                    <Badge status={l.expirado ? "averiado" : "operativo"}>{l.expirado ? "Caducado" : "Activo"}</Badge>
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex justify-end gap-1">
+                      {!l.expirado && (
+                        <>
+                          <button title="Copiar enlace" onClick={() => copy(l.token)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-blue-600">
+                            <ClipboardCopy size={13} />
+                          </button>
+                          <button title="Revocar" onClick={() => confirm(`¿Revocar el enlace "${l.label ?? l.token.slice(0, 8)}…"?`) && revoke.mutate(l.id)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600">
+                            <XCircle size={13} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo enlace de auditoría">
+        <CreateShareLinkForm
+          onDone={(token) => {
+            setCreateOpen(false);
+            inval();
+            copy(token);
+          }}
+        />
+      </Modal>
+    </Card>
+  );
+}
+
+function CreateShareLinkForm({ onDone }: { onDone: (token: string) => void }) {
+  const [days, setDays] = useState("30");
+  const [label, setLabel] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: () => apiPost<ShareLink>("/api/share-links", { days: Math.min(365, Math.max(1, Number(days) || 30)), label: label || undefined }),
+    onSuccess: (l) => onDone(l.token),
+    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+  });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); create.mutate(); }} className="space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Duración (días)" required>
+          <input type="number" min={1} max={365} className={inputCls} value={days} onChange={(e) => setDays(e.target.value)} />
+        </Field>
+        <Field label="Etiqueta (auditoría, fecha…)">
+          <input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Auditoría ISO 9001 — marzo" />
+        </Field>
+      </div>
+      <p className="text-xs text-slate-500">Al crear, se copia el enlace al portapapeles automáticamente.</p>
+      {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={create.isPending}>Crear enlace</Button>
+      </div>
+    </form>
   );
 }

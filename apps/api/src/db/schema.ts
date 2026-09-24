@@ -255,3 +255,25 @@ export const certificates = sqliteTable("certificates", {
   size: integer("size").notNull(),
   createdAt: text("created_at").notNull(),
 });
+export const purchaseOrders = sqliteTable("purchase_orders", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  partId: integer("part_id")
+    .notNull()
+    .references(() => parts.id),
+  qty: integer("qty").notNull(),
+  unitPrice: real("unit_price"),
+  state: text("state", { enum: ["pedido", "recibido", "cancelado"] }).notNull().default("pedido"),
+  requestedBy: text("requested_by").notNull(),
+  notes: text("notes"),
+  createdAt: text("created_at").notNull(),
+  receivedAt: text("received_at"),
+});
+
+export const shareLinks = sqliteTable("share_links", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  token: text("token").notNull().unique(),
+  label: text("label"),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull(),
+  createdBy: text("created_by").notNull(),
+});

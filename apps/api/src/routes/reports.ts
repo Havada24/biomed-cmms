@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../db/client.ts";
 import { equipment, parts, partUsages, pmSchedules, workOrders } from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
+import { buildAnualRd1616, buildFiabilidad } from "../lib/rd1616.ts";
 
 const MONTH_NAMES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
@@ -116,5 +117,15 @@ export async function reportRoutes(app: FastifyInstance) {
     return [...rows.values()]
       .filter((r) => r.ots > 0 || r.costeRepuestos > 0)
       .sort((a, b) => b.costeTotal - a.costeTotal);
+  });
+
+  // Informe anual RD 1616/2009: cobertura de verificaciones por servicio
+  app.get("/api/reports/anual-rd1616", { preHandler: requireRole("admin", "tecnico") }, async () => {
+    return buildAnualRd1616(new Date().getFullYear());
+  });
+
+  // Fiabilidad por clase de riesgo (MTBF/MTTR por equipo)
+  app.get("/api/reports/fiabilidad", { preHandler: requireRole("admin", "tecnico") }, async () => {
+    return buildFiabilidad();
   });
 }

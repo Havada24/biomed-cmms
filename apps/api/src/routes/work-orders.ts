@@ -231,6 +231,81 @@ export async function workOrderRoutes(app: FastifyInstance) {
     return { ...row, signedHash };
   });
 
+  // Cierre en lote: varias OTs de una misma visita con una única firma
+  app.post("/api/work-orders/batch-complete", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const body = z
+      .object({
+        ids: z.array(z.number().int()).min(1).max(200),
+        resolution: z.string().min(1),
+        hours: z.number().nonnegative().optional(),
+        cost: z.number().nonnegative().optional(),
+        signedBy: z.string().min(2),
+        signatureUrl: z.string().min(10),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Datos incompletos para el cierre en lote", details: body.error.flatten() });
+    const closedAt = now();
+    const okIds: number[] = [];
+    const errors: Array<{ id: number; error: string }> = [];
+
+    // Flag configurable: en lote solo se cierran OTs con checklist completo
+    const requerirChecklist = getFlag("requerir_checklist_cierre", false);
+
+    for (const id of body.data.ids) {
+      const wo = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
+      if (!wo) { errors.push({ id, error: "No existe" }); continue; }
+      if (wo.status === "completada" || wo.status === "cancelada") { errors.push({ id, error: "Ya está cerrada" }); continue; }
+
+      if (requerirChecklist) {
+        const pendientes = db.select().from(woChecklistItems).where(and(eq(woChecklistItems.workOrderId, id), eq(woChecklistItems.done, false))).all();
+        if (pendientes.length > 0) {
+          errors.push({ id, error: "Checklist pendiente" });
+          continue;
+        }
+      }
+
+      const payload = {
+        workOrderId: id,
+        resolution: body.data.resolution,
+        hours: body.data.hours ?? null,
+        cost: body.data.cost ?? null,
+        signedBy: body.data.signedBy,
+        signedAt: closedAt,
+      };
+      const signedHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+
+      db.update(workOrders)
+        .set({
+          resolution: body.data.resolution,
+          hours: body.data.hours ?? null,
+          cost: body.data.cost ?? null,
+          status: "completada",
+          closedAt,
+          signedBy: body.data.signedBy,
+          signedAt: closedAt,
+          signatureUrl: body.data.signatureUrl,
+          signedHash,
+        })
+        .where(eq(workOrders.id, id))
+        .run();
+
+      audit(req.authUser!.name, "ot_completada_firmada", "work_order", id, {
+        modo: "lote",
+        signedBy: body.data.signedBy,
+        signedAt: closedAt,
+        cost: body.data.cost ?? null,
+        hours: body.data.hours ?? null,
+        signedHash: signedHash.slice(0, 16),
+      });
+      okIds.push(id);
+    }
+
+    if (okIds.length > 0) {
+      audit(req.authUser!.name, "ot_cierre_lote", "work_order", null, { ids: okIds, completadas: okIds.length, errores: errors.length });
+    }
+    return { ok: true, completadas: okIds, errores: errors };
+  });
+
   // Cancelar OT
   app.post("/api/work-orders/:id/cancel", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);

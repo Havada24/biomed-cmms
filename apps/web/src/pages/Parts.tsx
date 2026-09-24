@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, Minus, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
-import type { Equipment, Part, PartUsage, WorkOrder, Paged } from "@biomed/shared";
+import { History, Minus, PackagePlus, Pencil, Plus, ShoppingCart, Trash2, Truck, XCircle } from "lucide-react";
+import type { Equipment, Part, PartUsage, PurchaseOrder, WorkOrder, Paged } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader } from "../components/ui";
@@ -134,6 +134,10 @@ export default function Parts() {
       <Modal open={Boolean(historyFor)} onClose={() => setHistoryFor(null)} title={`Historial — ${historyFor?.name ?? ""}`} wide>
         {historyFor && <UsageHistory part={historyFor} />}
       </Modal>
+
+      <div className="mt-8">
+        <PurchaseOrdersSection canEdit={canEdit} />
+      </div>
     </div>
   );
 }
@@ -281,5 +285,177 @@ function UsageHistory({ part }: { part: Part }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// ── Pedidos de compra de repuestos ──────────────────────────────────
+function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
+  const qc = useQueryClient();
+  const [createOpen, setCreateOpen] = useState(false);
+  const { data: pos } = useQuery({
+    queryKey: ["purchase-orders"],
+    queryFn: () => apiGet<Paged<PurchaseOrder>>("/api/purchase-orders?page=1&pageSize=50"),
+  });
+
+  const inval = () => {
+    qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+    qc.invalidateQueries({ queryKey: ["parts"] });
+    qc.invalidateQueries({ queryKey: ["alerts"] });
+  };
+
+  const receive = useMutation({
+    mutationFn: (id: number) => apiPost(`/api/purchase-orders/${id}/receive`),
+    onSuccess: inval,
+  });
+  const cancel = useMutation({
+    mutationFn: (id: number) => apiPost(`/api/purchase-orders/${id}/cancel`),
+    onSuccess: inval,
+  });
+
+  const items = pos?.items ?? [];
+
+  return (
+    <Card
+      title={`Pedidos de compra (${items.filter((p) => p.state === "pedido").length} pendientes)`}
+      actions={<ShoppingCart size={15} className="text-slate-300" />}
+    >
+      <p className="mb-3 text-xs text-slate-500">
+        Genera una orden cuando un repuesto está bajo mínimo; al <b>recibir</b> el pedido, el stock sube automáticamente y queda
+        auditado (trazabilidad ISO 9001).
+      </p>
+      {canEdit && (
+        <div className="mb-3">
+          <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo pedido</Button>
+        </div>
+      )}
+      {items.length === 0 ? (
+        <EmptyState message="Sin pedidos de compra. Crea uno para reponer stock bajo mínimo." />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-2">Pedido</th>
+                <th className="px-3 py-2">Repuesto</th>
+                <th className="px-3 py-2">Cant.</th>
+                <th className="px-3 py-2">Precio ud.</th>
+                <th className="px-3 py-2">Importe</th>
+                <th className="px-3 py-2">Estado</th>
+                <th className="px-3 py-2">Solicitado</th>
+                <th className="px-3 py-2">Fecha</th>
+                {canEdit && <th className="px-3 py-2 text-right">Acciones</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map((po) => (
+                <tr key={po.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2 font-mono text-xs text-slate-500">PO-{String(po.id).padStart(4, "0")}</td>
+                  <td className="px-3 py-2 font-medium text-slate-700">{po.partName}</td>
+                  <td className="px-3 py-2 text-slate-600">{po.qty}</td>
+                  <td className="px-3 py-2 text-slate-600">{po.unitPrice != null ? fmtMoney(po.unitPrice) : "—"}</td>
+                  <td className="px-3 py-2 font-semibold text-slate-800">{po.unitPrice != null ? fmtMoney(po.qty * po.unitPrice) : "—"}</td>
+                  <td className="px-3 py-2">
+                    <Badge status={po.state === "recibido" ? "operativo" : po.state === "pedido" ? "proximo" : "averiado"}>
+                      {po.state === "pedido" ? "Pendiente" : po.state === "recibido" ? "Recibido" : "Cancelado"}
+                    </Badge>
+                  </td>
+                  <td className="px-3 py-2 text-slate-600">{po.requestedBy}</td>
+                  <td className="px-3 py-2 text-slate-500">{fmtDate(po.createdAt)}</td>
+                  {canEdit && (
+                    <td className="px-3 py-2">
+                      <div className="flex justify-end gap-1">
+                        {po.state === "pedido" && (
+                          <>
+                            <button title="Recibir pedido (sube stock)" onClick={() => receive.mutate(po.id)} className="rounded-lg border border-emerald-300 p-1.5 text-emerald-600 hover:bg-emerald-50">
+                              <Truck size={13} />
+                            </button>
+                            <button title="Cancelar pedido" onClick={() => confirm(`¿Cancelar el pedido PO-${String(po.id).padStart(4, "0")}?`) && cancel.mutate(po.id)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600">
+                              <XCircle size={13} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo pedido de compra">
+        <PurchaseOrderForm onDone={() => { setCreateOpen(false); inval(); }} />
+      </Modal>
+    </Card>
+  );
+}
+
+function PurchaseOrderForm({ onDone }: { onDone: () => void }) {
+  const qc = useQueryClient();
+  const { data: parts } = useQuery({
+    queryKey: ["parts"],
+    queryFn: () => apiGet<PartWithLow[]>("/api/parts"),
+  });
+  const [partId, setPartId] = useState(0);
+  const [qty, setQty] = useState("1");
+  const [unitPrice, setUnitPrice] = useState("");
+  const [notes, setNotes] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const part = parts?.find((p) => p.id === partId);
+
+  const create = useMutation({
+    mutationFn: () =>
+      apiPost("/api/purchase-orders", {
+        partId,
+        qty: Math.max(1, Math.floor(Number(qty) || 1)),
+        unitPrice: unitPrice === "" ? null : Number(unitPrice),
+        notes: notes || null,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+      onDone();
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+  });
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); create.mutate(); }} className="space-y-4">
+      <Field label="Repuesto" required>
+        <select className={inputCls} value={partId} onChange={(e) => {
+          const id = Number(e.target.value);
+          setPartId(id);
+          const p = parts?.find((x) => x.id === id);
+          if (p && unitPrice === "") setUnitPrice(p.unitCost != null ? String(p.unitCost) : "");
+        }}>
+          <option value={0}>— Selecciona —</option>
+          {parts?.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} · stock {p.stock} {p.unit} {p.lowStock ? "⚠" : ""}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Cantidad" required>
+          <input type="number" min={1} className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} />
+        </Field>
+        <Field label="Precio unitario (€)">
+          <input type="number" step="0.01" min={0} className={inputCls} value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder={part?.unitCost != null ? String(part.unitCost) : "0.00"} />
+        </Field>
+      </div>
+      <Field label="Notas">
+        <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Proveedor, plazo, referencia…" />
+      </Field>
+      {part && part.lowStock && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          Este repuesto está bajo mínimo (stock {part.stock} {part.unit} &lt; mínimo {part.minStock}). Revisa la cantidad a pedir.
+        </p>
+      )}
+      {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={!partId || create.isPending}>Crear pedido</Button>
+      </div>
+    </form>
   );
 }
