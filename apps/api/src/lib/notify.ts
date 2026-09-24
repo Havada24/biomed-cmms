@@ -1,6 +1,8 @@
 import { db, now } from "../db/client.ts";
 import { notifications } from "../db/schema.ts";
 import type { UserRole } from "@biomed/shared";
+import { notifyRecipients } from "./mailer.ts";
+import type { NotificationType } from "./mailer.ts";
 
 /**
  * Notificación in-app (campana del layout). Se inserta una fila por rol;
@@ -27,4 +29,18 @@ export function notifyInApp(
       })
       .run();
   }
+}
+
+/**
+ * Aviso doble: campana in-app + email (si hay SMTP configurado).
+ * Es el canal que usa el scheduler para que las alertas lleguen por correo.
+ */
+export async function notifyAll(
+  type: NotificationType,
+  title: string,
+  message: string | null,
+  roles: UserRole[] = ["tecnico", "admin"]
+): Promise<number> {
+  notifyInApp(type, title, message, roles);
+  return notifyRecipients(type, title, message ?? "", roles);
 }

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileSignature, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarClock, FileSignature, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Contract, Equipment } from "@biomed/shared";
 import { CONTRACT_TYPES } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
@@ -34,6 +34,16 @@ export default function Contracts() {
     qc.invalidateQueries({ queryKey: ["alerts"] });
   };
 
+  const groups = useMemo(() => {
+    const byEnd = (arr: ContractList[]) =>
+      arr.slice().sort((a, b) => (a.endDate ?? "9999-99-99").localeCompare(b.endDate ?? "9999-99-99"));
+    const all = contracts ?? [];
+    const c30 = byEnd(all.filter((c) => { const d = daysUntil(c.endDate); return d != null && d >= 0 && d <= 30; }));
+    const c60 = byEnd(all.filter((c) => { const d = daysUntil(c.endDate); return d != null && d > 30 && d <= 60; }));
+    const c90 = byEnd(all.filter((c) => { const d = daysUntil(c.endDate); return d != null && d > 60 && d <= 90; }));
+    return { vencidos: byEnd(all.filter((c) => { const d = daysUntil(c.endDate); return d != null && d < 0; })), c30, c60, c90 };
+  }, [contracts]);
+
   const remove = useMutation({
     mutationFn: (id: number) => apiDelete(`/api/contracts/${id}`),
     onSuccess: inval,
@@ -52,7 +62,21 @@ export default function Contracts() {
       ) : !contracts || contracts.length === 0 ? (
         <EmptyState message="Sin contratos registrados." />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div>
+          {/* Agenda de vencimientos */}
+          <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+              <CalendarClock size={15} /> Agenda de vencimientos
+            </p>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <AgendaCol title="Vencidos" tone="averiado" items={groups.vencidos} />
+              <AgendaCol title="Próximos 30 días" tone="proximo" items={groups.c30} />
+              <AgendaCol title="31–60 días" tone="proximo" items={groups.c60} />
+              <AgendaCol title="61–90 días" tone="operativo" items={groups.c90} />
+            </div>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
           {contracts.map((c) => {
             const d = daysUntil(c.endDate);
             const daysTxt = d == null ? "indefinido" : d < 0 ? `vencido hace ${-d} d` : `vence en ${d} d`;
@@ -96,6 +120,7 @@ export default function Contracts() {
               </Card>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -105,6 +130,39 @@ export default function Contracts() {
       <Modal open={Boolean(editFor)} onClose={() => setEditFor(null)} title={`Editar contrato — ${editFor?.supplier ?? ""}`}>
         {editFor && <ContractForm defaultValues={editFor} onDone={() => { setEditFor(null); inval(); }} />}
       </Modal>
+    </div>
+  );
+}
+
+function AgendaCol({ title, tone, items }: { title: string; tone: string; items: ContractList[] }) {
+  return (
+    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-3">
+      <p className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
+        {title} <Badge status={tone}>{items.length}</Badge>
+      </p>
+      {items.length === 0 ? (
+        <p className="text-xs text-slate-400">—</p>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((c) => {
+            const d = daysUntil(c.endDate);
+            return (
+              <li key={c.id} className="text-xs">
+                <p className="font-medium text-slate-700">{c.supplier}</p>
+                <p className="text-slate-400">
+                  {c.equipmentName ?? c.type}
+                  {c.endDate && (
+                    <span className={d != null && d < 0 ? "font-semibold text-rose-600" : ""}>
+                      {" "}· {fmtDate(c.endDate)}
+                      {d != null && (d < 0 ? ` (vencido hace ${-d} d)` : ` (en ${d} d)`)}
+                    </span>
+                  )}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

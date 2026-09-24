@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Download, Printer, Search, Table2 } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Download, Mail, Printer, Search, Table2 } from "lucide-react";
 import type { CertificateBookRow, Paged } from "@biomed/shared";
 import { CERTIFICATE_TYPES } from "@biomed/shared";
-import { apiGet, downloadApiFile } from "../api";
-import { Badge, EmptyState, fmtDate, PageHeader, Pagination } from "../components/ui";
+import { apiGet, apiPost, downloadApiFile } from "../api";
+import { Badge, Button, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
 import { downloadCsv } from "../utils/csv";
 
 function fmtSize(bytes: number): string {
@@ -48,6 +48,19 @@ export default function Certificates() {
   };
 
   const [csvNote, setCsvNote] = useState<string | null>(null);
+
+  const [emailFor, setEmailFor] = useState<CertificateBookRow | null>(null);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailMsg, setEmailMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const sendCert = useMutation({
+    mutationFn: (body: { id: number; to: string }) => apiPost(`/api/certificates/${body.id}/email`, { to: body.to }),
+    onSuccess: () => {
+      setEmailMsg({ ok: true, text: "Certificado enviado por email correctamente." });
+      setEmailFor(null);
+    },
+    onError: (e) => setEmailMsg({ ok: false, text: (e as Error).message }),
+  });
 
   return (
     <div>
@@ -126,12 +139,21 @@ export default function Certificates() {
                   <td className="px-4 py-3 text-slate-600">{c.signer}</td>
                   <td className="px-4 py-3 text-slate-500">{fmtDate(c.createdAt)}</td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => downloadApiFile(c.url, `${c.refNo ?? "certificado"}.pdf`)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-1 text-xs font-medium text-blue-700 transition hover:bg-blue-50"
-                    >
-                      <Download size={13} /> PDF · {fmtSize(c.size)}
-                    </button>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        onClick={() => { setEmailFor(c); setEmailTo(""); setEmailMsg(null); }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                        title="Enviar el certificado por email (requiere SMTP configurado)"
+                      >
+                        <Mail size={13} /> Email
+                      </button>
+                      <button
+                        onClick={() => downloadApiFile(c.url, `${c.refNo ?? "certificado"}.pdf`)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-1 text-xs font-medium text-blue-700 transition hover:bg-blue-50"
+                      >
+                        <Download size={13} /> PDF · {fmtSize(c.size)}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -139,6 +161,33 @@ export default function Certificates() {
           </table>
           {book && <Pagination page={book.page} total={book.total} pageSize={book.pageSize} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
         </div>
+      )}
+
+      {emailFor && (
+        <Modal open onClose={() => setEmailFor(null)} title={`Enviar certificado por email${emailFor.refNo ? ` · ${emailFor.refNo}` : ""}`}>
+          <form
+            onSubmit={(e) => { e.preventDefault(); if (emailFor && emailTo.trim()) sendCert.mutate({ id: emailFor.id, to: emailTo.trim() }); }}
+            className="space-y-4"
+          >
+            <p className="text-xs text-slate-500">
+              Se enviará el PDF del certificado a la dirección indicada. Requiere SMTP configurado en Configuración.
+            </p>
+            <Field label="Destinatario" required>
+              <input className={inputCls} type="email" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} placeholder="responsable@hospital.es" autoFocus />
+            </Field>
+            {emailMsg && (
+              <p className={`rounded-lg px-3 py-2 text-xs ${emailMsg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                {emailMsg.text}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setEmailFor(null)}>Cancelar</Button>
+              <Button type="submit" disabled={sendCert.isPending || !emailTo.trim()}>
+                <Mail size={14} /> {sendCert.isPending ? "Enviando…" : "Enviar"}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

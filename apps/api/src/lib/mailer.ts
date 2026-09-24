@@ -20,7 +20,13 @@ export async function saveSmtpSettings(settings: SmtpSettings): Promise<void> {
 }
 
 /** Envío directo con nodemailer. Lanza error si falla. */
-export async function sendEmail(settings: SmtpSettings, to: string, subject: string, text: string): Promise<void> {
+export async function sendEmail(
+  settings: SmtpSettings,
+  to: string,
+  subject: string,
+  text: string,
+  attachments?: Array<{ filename: string; path: string }>
+): Promise<void> {
   const transporter = nodemailer.createTransport({
     host: settings.host,
     port: settings.port,
@@ -32,6 +38,7 @@ export async function sendEmail(settings: SmtpSettings, to: string, subject: str
     to,
     subject,
     text,
+    attachments,
   });
 }
 

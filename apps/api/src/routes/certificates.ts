@@ -13,6 +13,7 @@ import {
 } from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
+import { getSmtpSettings, sendEmail } from "../lib/mailer.ts";
 import { uploadsDir } from "./attachments.ts";
 
 const MAX_SIZE = 10 * 1024 * 1024;
@@ -153,6 +154,37 @@ export async function certificateRoutes(app: FastifyInstance) {
     }
     db.delete(certificates).where(eq(certificates.id, id)).run();
     audit(req.authUser!.name, "certificado_eliminado", row.type, row.refId);
+    return { ok: true };
+  });
+
+  // Enviar el PDF del certificado por email (requiere SMTP configurado en Configuración)
+  app.post("/api/certificates/:id/email", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const body = z.object({ to: z.string().email() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Email destino inválido" });
+
+    const row = db.select().from(certificates).where(eq(certificates.id, id)).get();
+    if (!row) return reply.code(404).send({ error: "Certificado no encontrado" });
+
+    const smtp = await getSmtpSettings();
+    if (!smtp.host) return reply.code(400).send({ error: "Configura primero un servidor SMTP (Configuración)" });
+
+    const file = path.join(uploadsDir, row.storedName);
+    if (!fs.existsSync(file)) return reply.code(404).send({ error: "El PDF del certificado no existe en el servidor" });
+
+    const tipo = row.type === "verificacion" ? "Verificación UNE-EN 62353" : "Calibración ISO/IEC 17025";
+    try {
+      await sendEmail(
+        smtp,
+        body.data.to,
+        `[Biomed CMMS] Certificado ${row.refNo ?? row.id}`,
+        `${tipo}\nReferencia: ${row.refNo ?? row.id}\nFirmado por: ${row.signer}\nFecha: ${row.createdAt.slice(0, 10)}\n\nEl documento oficial (PDF) se adjunta a este correo.`,
+        [{ filename: `${row.refNo ?? `certificado-${row.id}`}.pdf`, path: file }]
+      );
+    } catch (err) {
+      return reply.code(500).send({ error: `Error de envío: ${(err as Error).message}` });
+    }
+    audit(req.authUser!.name, "certificado_email", row.type, row.refId, { to: body.data.to, refNo: row.refNo });
     return { ok: true };
   });
 }

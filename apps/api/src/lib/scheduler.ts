@@ -10,7 +10,7 @@ import {
   woChecklistItems,
   workOrders,
 } from "../db/schema.ts";
-import { notifyInApp } from "./notify.ts";
+import { notifyAll } from "./notify.ts";
 import { audit } from "./audit.ts";
 
 const DAY = 24 * 3600 * 1000;
@@ -76,8 +76,8 @@ function runPmDue(): void {
     audit("Sistema PM", "pm_automatico", "pm_schedule", s.id, { workOrderId: wo.id, title: s.title });
 
     const title = `Nueva OT preventiva: ${s.title}`;
-    if (!recentNotification("pm_creada", title, DAY)) {
-      notifyInApp("pm_creada", title, eqRow ? `${eqRow.name} (${eqRow.brand} ${eqRow.model})` : null, ["tecnico", "admin"]);
+    if (!recentNotification("ot", title, DAY)) {
+      void notifyAll("ot", title, eqRow ? `${eqRow.name} (${eqRow.brand} ${eqRow.model})\nTipo: preventiva · Prioridad: ${wo.priority}` : null, ["tecnico", "admin"]);
     }
   }
 }
@@ -95,9 +95,9 @@ function runContracts(): void {
 
   for (const c of rows) {
     const title = `Contrato a vencer: ${c.supplier}`;
-    if (!recentNotification("contrato_vencer", title, DAY)) {
+    if (!recentNotification("aviso", title, DAY)) {
       const days = Math.ceil((new Date(c.endDate!).getTime() - t) / DAY);
-      notifyInApp("contrato_vencer", title, `Vence en ${days} día(s). Tipo: ${c.type}`, ["tecnico", "admin"]);
+      void notifyAll("aviso", title, `Vence en ${days} día(s). Tipo: ${c.type}`, ["tecnico", "admin"]);
     }
   }
 }
@@ -106,8 +106,8 @@ function runPartsLow(): void {
   const rows = db.select().from(parts).all().filter((p) => p.stock <= p.minStock);
   for (const p of rows) {
     const title = `Repuesto bajo mínimo: ${p.name}`;
-    if (!recentNotification("repuesto_bajo_minimo", title, DAY)) {
-      notifyInApp("repuesto_bajo_minimo", title, `Stock: ${p.stock} ${p.unit} · mínimo ${p.minStock} ${p.unit}`, ["tecnico", "admin"]);
+    if (!recentNotification("aviso", title, DAY)) {
+      void notifyAll("aviso", title, `Stock: ${p.stock} ${p.unit} · mínimo ${p.minStock} ${p.unit}`, ["tecnico", "admin"]);
     }
   }
 }
@@ -116,8 +116,8 @@ function runCalibrationDue(): void {
   const rows = db.select().from(calibrationInstruments).all().filter((i) => new Date(i.nextDue).getTime() <= Date.now());
   for (const i of rows) {
     const title = `Calibración vencida: ${i.name}`;
-    if (!recentNotification("calibracion_vencida", title, DAY)) {
-      notifyInApp("calibracion_vencida", title, `Instrumento ${i.brand} ${i.model} · serie ${i.serial}`, ["tecnico", "admin"]);
+    if (!recentNotification("test", title, DAY)) {
+      void notifyAll("test", title, `Instrumento ${i.brand} ${i.model} · serie ${i.serial}`, ["tecnico", "admin"]);
     }
   }
 }
