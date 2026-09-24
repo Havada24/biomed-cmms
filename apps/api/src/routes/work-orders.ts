@@ -15,6 +15,7 @@ const woColumns = {
   type: workOrders.type,
   status: workOrders.status,
   priority: workOrders.priority,
+  plannedDate: workOrders.plannedDate,
   assignedTo: workOrders.assignedTo,
   openedBy: workOrders.openedBy,
   description: workOrders.description,
@@ -102,6 +103,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
       .object({
         status: z.enum(WORK_ORDER_STATUS).optional(),
         assignedTo: z.string().nullable().optional(),
+        plannedDate: z.string().nullable().optional(),
         resolution: z.string().nullable().optional(),
         cost: z.number().nonnegative().nullable().optional(),
         hours: z.number().nonnegative().nullable().optional(),

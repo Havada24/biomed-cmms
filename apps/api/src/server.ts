@@ -29,6 +29,7 @@ import { notificationRoutes } from "./routes/notifications.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.ts";
 import { shareRoutes } from "./routes/share.ts";
+import { nonConformityRoutes } from "./routes/non-conformities.ts";
 import { requireAuth } from "./auth.ts";
 import { startScheduler } from "./lib/scheduler.ts";
 
@@ -82,6 +83,7 @@ await app.register(notificationRoutes);
 await app.register(adminRoutes);
 await app.register(purchaseOrderRoutes);
 await app.register(shareRoutes);
+await app.register(nonConformityRoutes);
 
 app.get("/api/health", async () => ({ status: "ok", time: new Date().toISOString() }));
 

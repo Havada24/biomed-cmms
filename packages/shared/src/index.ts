@@ -88,6 +88,7 @@ export const workOrderSchema = z.object({
   type: z.enum(WORK_ORDER_TYPES),
   status: z.enum(WORK_ORDER_STATUS),
   priority: z.enum(["alta", "media", "baja"]),
+  plannedDate: z.string().nullable(),
   assignedTo: z.string().nullable(),
   openedBy: z.string(),
   description: z.string(),
@@ -114,7 +115,7 @@ export const workOrderInputSchema = workOrderSchema
     signedAt: true,
     signatureUrl: true,
   })
-  .partial({ status: true, priority: true });
+  .partial({ status: true, priority: true, plannedDate: true });
 export type WorkOrderInput = z.infer<typeof workOrderInputSchema>;
 
 // ── Checklist de órdenes de trabajo ───────────────────────────────
@@ -713,3 +714,53 @@ export const visitaReportSchema = z.object({
   }),
 });
 export type VisitaReport = z.infer<typeof visitaReportSchema>;
+
+// ── No conformidades y acciones correctivas (ISO 9001) ────────────
+export const NC_STATES = ["abierta", "en_curso", "cerrada"] as const;
+export type NcState = (typeof NC_STATES)[number];
+export const NC_SOURCES = ["manual", "incidencia", "verificacion", "auditoria"] as const;
+
+export const ncSchema = z.object({
+  id: z.number().int(),
+  code: z.string(),
+  title: z.string(),
+  description: z.string(),
+  severity: z.enum(["alta", "media", "baja"]),
+  source: z.enum(NC_SOURCES),
+  equipmentId: z.number().int().nullable(),
+  workOrderId: z.number().int().nullable(),
+  state: z.enum(NC_STATES),
+  foundAt: z.string(),
+  reportedBy: z.string(),
+  cause: z.string().nullable(),
+  action: z.string().nullable(),
+  correctiveOwner: z.string().nullable(),
+  correctiveDue: z.string().nullable(),
+  closedAt: z.string().nullable(),
+  closedBy: z.string().nullable(),
+  notes: z.string().nullable(),
+});
+export type Nc = z.infer<typeof ncSchema>;
+
+export const ncInputSchema = z.object({
+  title: z.string().min(3),
+  description: z.string().min(3),
+  severity: z.enum(["alta", "media", "baja"]).default("media"),
+  source: z.enum(NC_SOURCES).default("manual"),
+  equipmentId: z.number().int().nullable().optional(),
+  workOrderId: z.number().int().nullable().optional(),
+  cause: z.string().nullable().optional(),
+  action: z.string().nullable().optional(),
+  correctiveOwner: z.string().nullable().optional(),
+  correctiveDue: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+});
+export type NcInput = z.infer<typeof ncInputSchema>;
+
+// ── Importación masiva de equipos (CSV) ───────────────────────────
+export const equipmentImportResultSchema = z.object({
+  creados: z.number().int(),
+  totales: z.number().int(),
+  errores: z.array(z.object({ fila: z.number().int(), mensaje: z.string() })),
+});
+export type EquipmentImportResult = z.infer<typeof equipmentImportResultSchema>;

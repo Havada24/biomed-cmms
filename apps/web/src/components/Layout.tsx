@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, ClipboardList, FileSignature, Gauge, HeartPulse, History, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldCheck, TestTubes, Users } from "lucide-react";
+import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, TestTubes, Users } from "lucide-react";
 import { useAuth } from "../auth";
 import { humanize, Badge } from "./ui";
 import AlertStrip from "./AlertStrip";
@@ -11,12 +11,14 @@ const nav = [
   { to: "/ordenes", label: "Órdenes de trabajo", icon: ClipboardList },
   { to: "/pm", label: "Mantenimiento preventivo", icon: ShieldCheck },
   { to: "/calendario", label: "Calendario PM", icon: CalendarDays },
+  { to: "/agenda", label: "Agenda del técnico", icon: CalendarRange },
   { to: "/avisos", label: "Avisos de avería", icon: Bell },
   { to: "/verificaciones", label: "Verificaciones IEC 62353", icon: TestTubes },
   { to: "/calibracion", label: "Calibración 17025", icon: Gauge },
   { to: "/repuestos", label: "Repuestos", icon: Boxes },
   { to: "/contratos", label: "Contratos y garantías", icon: FileSignature },
   { to: "/certificados", label: "Libro de certificados", icon: BookMarked },
+  { to: "/calidad", label: "Calidad ISO 9001", icon: ShieldAlert },
   { to: "/informes", label: "Informes", icon: BarChart3 },
 ];
 

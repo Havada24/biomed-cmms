@@ -15,6 +15,8 @@ import Reports from "./pages/Reports";
 import InformeVisita from "./pages/InformeVisita";
 import CalendarioPM from "./pages/CalendarioPM";
 import ImprimirOt from "./pages/ImprimirOt";
+import Agenda from "./pages/Agenda";
+import Calidad from "./pages/Calidad";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
 import Parts from "./pages/Parts";
@@ -65,6 +67,8 @@ export default function App() {
             <Route path="repuestos" element={<Parts />} />
             <Route path="contratos" element={<Contracts />} />
             <Route path="certificados" element={<Certificates />} />
+            <Route path="agenda" element={<Agenda />} />
+            <Route path="calidad" element={<Calidad />} />
           </Route>
           <Route element={<RequireRole roles={["admin"]} />}>
             <Route path="usuarios" element={<Users />} />

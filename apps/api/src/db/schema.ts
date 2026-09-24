@@ -45,6 +45,7 @@ export const workOrders = sqliteTable("work_orders", {
     enum: ["pendiente", "asignada", "en_curso", "en_espera_pieza", "completada", "cancelada"],
   }).notNull().default("pendiente"),
   priority: text("priority", { enum: ["alta", "media", "baja"] }).notNull().default("media"),
+  plannedDate: text("planned_date"),
   assignedTo: text("assigned_to"),
   openedBy: text("opened_by").notNull(),
   description: text("description").notNull(),
@@ -276,4 +277,25 @@ export const shareLinks = sqliteTable("share_links", {
   expiresAt: text("expires_at").notNull(),
   createdAt: text("created_at").notNull(),
   createdBy: text("created_by").notNull(),
+});
+
+export const nonConformities = sqliteTable("non_conformities", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  code: text("code").notNull(),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  severity: text("severity", { enum: ["alta", "media", "baja"] }).notNull().default("media"),
+  source: text("source", { enum: ["manual", "incidencia", "verificacion", "auditoria"] }).notNull().default("manual"),
+  equipmentId: integer("equipment_id"),
+  workOrderId: integer("work_order_id"),
+  state: text("state", { enum: ["abierta", "en_curso", "cerrada"] }).notNull().default("abierta"),
+  foundAt: text("found_at").notNull(),
+  reportedBy: text("reported_by").notNull(),
+  cause: text("cause"),
+  action: text("action"),
+  correctiveOwner: text("corrective_owner"),
+  correctiveDue: text("corrective_due"),
+  closedAt: text("closed_at"),
+  closedBy: text("closed_by"),
+  notes: text("notes"),
 });

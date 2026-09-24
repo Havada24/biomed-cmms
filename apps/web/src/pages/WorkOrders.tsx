@@ -129,6 +129,7 @@ export default function WorkOrders() {
                     <Badge status={wo.status} />
                     <Badge status={wo.type}>{wo.type}</Badge>
                     <span className="text-xs text-slate-400">{fmtDate(wo.createdAt)}</span>
+                    {wo.plannedDate && <Badge status="proximo">Plan: {wo.plannedDate.slice(0, 10)}</Badge>}
                   </div>
                   <p className="mt-2 text-sm text-slate-600">{wo.description}</p>
                   {(wo.resolution || wo.cost != null) && (
@@ -165,6 +166,13 @@ export default function WorkOrders() {
                         {WORK_ORDER_STATUS.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
                       </select>
                     </div>
+                    <input
+                      type="date"
+                      className="rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600"
+                      value={wo.plannedDate ?? ""}
+                      onChange={(e) => patch.mutate({ id: wo.id, body: { plannedDate: e.target.value || null } })}
+                      title="Planificar esta OT (aparecerá en la agenda del técnico)"
+                    />
                     <button className="flex items-center gap-1 text-left text-xs font-medium text-emerald-700 hover:underline" onClick={() => setCompleteFor(wo)}>
                       <CheckCircle2 size={13} /> Checklist + firma y cerrar…
                     </button>

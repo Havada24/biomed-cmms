@@ -144,4 +144,111 @@ export async function equipmentRoutes(app: FastifyInstance) {
     audit(req.authUser!.name, "equipo_reactivado", "equipment", id, { name: existing.name });
     return row;
   });
+
+  // Importación masiva desde CSV (cabecera flexible en español/inglés)
+  app.post("/api/equipment/import", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const part = await req.file({ limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+    if (!part) return reply.code(400).send({ error: "No se pudo leer el archivo CSV" });
+    const buf = await part.toBuffer();
+    const text = buf.toString("utf8").replace(/^\uFEFF/, "");
+    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length < 2) return reply.code(400).send({ error: "El CSV debe tener cabecera y al menos una fila de datos" });
+
+    const delim = lines[0].includes(";") ? ";" : ",";
+    const splitLine = (l: string) => l.split(delim).map((c) => c.trim().replace(/^"|"$/g, ""));
+    const headers = splitLine(lines[0]).map(normalizeHeader);
+
+    const col = (names: string[]): number => {
+      for (const n of names) {
+        const i = headers.indexOf(n);
+        if (i >= 0) return i;
+      }
+      return -1;
+    };
+    const iNombre = col(["nombre", "name", "equipo"]);
+    const iMarca = col(["marca", "brand"]);
+    const iModelo = col(["modelo", "model"]);
+    const iSerie = col(["serie", "serial", "nserie"]);
+    const iInv = col(["inventario", "inventory", "numinventario", "nroinventario", "inventoryno"]);
+    const iCat = col(["categoria", "category"]);
+    const iRiesgo = col(["riesgo", "claseriesgo", "riskclass"]);
+    const iEstado = col(["estado", "status"]);
+    const iSrv = col(["servicio", "department", "servicioubicacion"]);
+    const iLoc = col(["ubicacion", "location", "ubicacionfisica"]);
+    const iProv = col(["proveedor", "provider"]);
+    const iCompra = col(["fechacompra", "purchasedate", "compra"]);
+    const iGarantia = col(["garantiahasta", "warrantyuntil", "garantia"]);
+    const iNotes = col(["notas", "notes"]);
+
+    if (iNombre < 0 || iMarca < 0 || iModelo < 0 || iSerie < 0) {
+      return reply.code(400).send({ error: "El CSV necesita columnas: nombre, marca, modelo y serie" });
+    }
+
+    const existingSerials = new Set(
+      db.select({ serial: equipment.serial }).from(equipment).all().map((e) => e.serial.toLowerCase())
+    );
+    const errors: Array<{ fila: number; mensaje: string }> = [];
+
+    for (let idx = 1; idx < lines.length; idx++) {
+      const filaNum = idx + 1;
+      const cells = splitLine(lines[idx]);
+      const v = (i: number) => (i >= 0 ? cells[i] ?? "" : "");
+      const nombre = v(iNombre);
+      const serie = v(iSerie);
+
+      if (!nombre || !serie) {
+        errors.push({ fila: filaNum, mensaje: "Faltan nombre o serie" });
+        continue;
+      }
+      if (existingSerials.has(serie.toLowerCase())) {
+        errors.push({ fila: filaNum, mensaje: `Serie ya registrada: ${serie}` });
+        continue;
+      }
+
+      const riesgoNorm = normalizeHeader(v(iRiesgo));
+      const estadoNorm = normalizeHeader(v(iEstado));
+      const payload = {
+        name: nombre,
+        brand: v(iMarca),
+        model: v(iModelo),
+        serial: serie,
+        inventoryNo: v(iInv) || null,
+        category: v(iCat) || "General",
+        riskClass: riesgoNorm === "alto" ? "alto" : riesgoNorm === "bajo" ? "bajo" : "medio",
+        status: estadoNorm === "averiado" ? "averiado" : estadoNorm === "enmantenimiento" || estadoNorm === "mantenimiento" ? "en_mantenimiento" : estadoNorm === "baja" ? "baja" : "operativo",
+        department: v(iSrv) || "—",
+        location: v(iLoc) || "—",
+        gmdn: null,
+        umdns: null,
+        provider: v(iProv) || null,
+        purchaseDate: v(iCompra) || null,
+        warrantyUntil: v(iGarantia) || null,
+        notes: v(iNotes) || null,
+      };
+      const parsed = equipmentInputSchema.safeParse(payload);
+      if (!parsed.success) {
+        errors.push({ fila: filaNum, mensaje: parsed.error.issues[0]?.message ?? "Datos inválidos" });
+        continue;
+      }
+      db.insert(equipment).values({ ...parsed.data, createdAt: now() }).run();
+      existingSerials.add(serie.toLowerCase());
+    }
+
+    const creados = lines.length - 1 - errors.length;
+    audit(req.authUser!.name, "equipos_importados", "equipment", null, {
+      archivo: part.filename,
+      totales: lines.length - 1,
+      creados,
+      errores: errors.length,
+    });
+    return { creados, totales: lines.length - 1, errores: errors };
+  });
+}
+
+function normalizeHeader(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
 }

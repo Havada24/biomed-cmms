@@ -234,6 +234,26 @@ CREATE TABLE IF NOT EXISTS share_links (
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS non_conformities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'media' CHECK (severity IN ('alta','media','baja')),
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','incidencia','verificacion','auditoria')),
+  equipment_id INTEGER,
+  work_order_id INTEGER,
+  state TEXT NOT NULL DEFAULT 'abierta' CHECK (state IN ('abierta','en_curso','cerrada')),
+  found_at TEXT NOT NULL,
+  reported_by TEXT NOT NULL,
+  cause TEXT,
+  action TEXT,
+  corrective_owner TEXT,
+  corrective_due TEXT,
+  closed_at TEXT,
+  closed_by TEXT,
+  notes TEXT
+);
 `;
 
 sqlite.exec(ddl);
@@ -244,6 +264,7 @@ addColumnIfMissing("work_orders", "signed_at", "signed_at TEXT");
 addColumnIfMissing("work_orders", "signature_url", "signature_url TEXT");
 addColumnIfMissing("work_orders", "signed_hash", "signed_hash TEXT");
 addColumnIfMissing("work_orders", "pm_schedule_id", "pm_schedule_id INTEGER");
+addColumnIfMissing("work_orders", "planned_date", "planned_date TEXT");
 addColumnIfMissing("notifications", "read", "read INTEGER NOT NULL DEFAULT 0");
 addColumnIfMissing("certificates", "ref_no", "ref_no TEXT");
 console.log("✅ Esquema SQLite creado/actualizado en data/biomed.db");

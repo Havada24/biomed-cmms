@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Plus, QrCode, Search, Download } from "lucide-react";
-import type { Equipment } from "@biomed/shared";
-import { apiGet } from "../api";
+import { Download, Plus, QrCode, Search, Upload } from "lucide-react";
+import type { Equipment, EquipmentImportResult } from "@biomed/shared";
+import { apiGet, apiUpload } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, EmptyState, Field, inputCls, Modal, PageHeader } from "../components/ui";
 import EquipmentForm from "../components/EquipmentForm";
@@ -17,6 +17,24 @@ export default function EquipmentList() {
   const [dept, setDept] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [includeBaja, setIncludeBaja] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importResult, setImportResult] = useState<EquipmentImportResult | null>(null);
+  const qc = useQueryClient();
+
+  const runImport = useMutation({
+    mutationFn: async (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return apiUpload<EquipmentImportResult>("/api/equipment/import", fd);
+    },
+    onSuccess: (res) => {
+      setImportResult(res);
+      qc.invalidateQueries({ queryKey: ["equipment"] });
+      qc.invalidateQueries({ queryKey: ["departments"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
 
   const { data: equipment, isLoading } = useQuery({
     queryKey: ["equipment", includeBaja],
@@ -62,6 +80,11 @@ export default function EquipmentList() {
               </Button>
             )}
             {canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo equipo</Button>}
+            {canEdit && (
+              <Button variant="secondary" onClick={() => { setImportOpen(true); setImportFile(null); setImportResult(null); }}>
+                <Upload size={15} /> Importar CSV
+              </Button>
+            )}
           </div>
         }
       />
@@ -143,6 +166,53 @@ export default function EquipmentList() {
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo equipo" wide>
         <EquipmentForm onDone={() => setCreateOpen(false)} />
       </Modal>
+
+      <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Importación masiva de equipos (CSV)">
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">
+            Sube un CSV con cabecera. Columnas obligatorias: <b>nombre, marca, modelo, serie</b>. Opcionales: inventario,
+            categoria, riesgo (alto/medio/bajo), estado, servicio, ubicacion, proveedor, fechacompra, garantiahasta, notas.
+            Separador ";" o ",". Cualquier fila con errores se salta sin bloquear el resto.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className={inputCls}
+              onChange={(e) => { setImportFile(e.target.files?.[0] ?? null); setImportResult(null); }}
+            />
+            <Button variant="secondary" onClick={downloadTemplate}><Download size={14} /> Plantilla</Button>
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={() => importFile && runImport.mutate(importFile)} disabled={!importFile || runImport.isPending}>
+              <Upload size={14} /> {runImport.isPending ? "Importando…" : "Importar"}
+            </Button>
+          </div>
+          {runImport.isError && (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{(runImport.error as Error).message}</p>
+          )}
+          {importResult && (
+            <div className={`rounded-lg border px-3 py-2 text-xs ${importResult.errores.length > 0 ? "border-amber-200 bg-amber-50 text-amber-800" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
+              <p className="font-medium">{importResult.creados} equipos creados de {importResult.totales}.</p>
+              {importResult.errores.length > 0 && (
+                <ul className="mt-2 max-h-36 space-y-0.5 overflow-auto">
+                  {importResult.errores.map((e, i) => (
+                    <li key={i}>Fila {e.fila}: {e.mensaje}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
+  );
+}
+
+function downloadTemplate() {
+  downloadCsv(
+    "plantilla-equipos.csv",
+    ["nombre", "marca", "modelo", "serie", "inventario", "categoria", "riesgo", "estado", "servicio", "ubicacion", "proveedor", "fechacompra", "garantiahasta", "notas"],
+    [["Electrocardiógrafo", "Nihon Kohden", "ECG-1350", "NK-0001", "INV-001", "Electromedicina", "medio", "operativo", "Cardiología", "Planta 1", "Proveedor SA", "2024-01-15", "2027-01-15", "Equipo de ejemplo"]]
   );
 }
