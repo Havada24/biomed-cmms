@@ -1,11 +1,26 @@
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "../db/client.ts";
 import { equipment, parts, partUsages, pmSchedules, workOrders } from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
+import { getCenterSettings } from "../lib/settings.ts";
 import { buildAnualRd1616, buildFiabilidad } from "../lib/rd1616.ts";
 
 const MONTH_NAMES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+const woColumnsLite = {
+  id: workOrders.id,
+  equipmentId: workOrders.equipmentId,
+  type: workOrders.type,
+  priority: workOrders.priority,
+  signedBy: workOrders.signedBy,
+  description: workOrders.description,
+  resolution: workOrders.resolution,
+  cost: workOrders.cost,
+  hours: workOrders.hours,
+  closedAt: workOrders.closedAt,
+};
 
 export async function reportRoutes(app: FastifyInstance) {
   // Agregados para el panel de informes: series mensuales, por servicio y cumplimiento PM
@@ -127,5 +142,87 @@ export async function reportRoutes(app: FastifyInstance) {
   // Fiabilidad por clase de riesgo (MTBF/MTTR por equipo)
   app.get("/api/reports/fiabilidad", { preHandler: requireRole("admin", "tecnico") }, async () => {
     return buildFiabilidad();
+  });
+
+  // Informe de visita / cierre de servicio: OTs cerradas en un día, repuestos
+  // consumidos y resumen económico (se imprime como documento de auditoría).
+  app.get("/api/reports/visita", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    const q = z
+      .object({
+        fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "fecha con formato YYYY-MM-DD"),
+        tecnico: z.string().optional(),
+      })
+      .safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Parámetros inválidos: fecha (YYYY-MM-DD) requerida" });
+
+    const { fecha, tecnico } = q.data;
+    const closed = db
+      .select({
+        ...woColumnsLite,
+        equipmentName: equipment.name,
+        inventoryNo: equipment.inventoryNo,
+        department: equipment.department,
+      })
+      .from(workOrders)
+      .innerJoin(equipment, eq(workOrders.equipmentId, equipment.id))
+      .all()
+      .filter((w) => w.closedAt?.startsWith(fecha) === true);
+
+    const rows = (tecnico ? closed.filter((w) => w.signedBy === tecnico) : closed).sort((a, b) =>
+      (a.closedAt ?? "").localeCompare(b.closedAt ?? "")
+    );
+
+    const ots = rows.map((w) => ({
+      id: w.id,
+      equipmentId: w.equipmentId,
+      equipmentName: w.equipmentName,
+      inventoryNo: w.inventoryNo,
+      department: w.department,
+      type: w.type,
+      priority: w.priority,
+      description: w.description,
+      resolution: w.resolution,
+      signedBy: w.signedBy,
+      hours: w.hours,
+      cost: w.cost,
+    }));
+
+    // Repuestos consumidos en esas OTs
+    const woIds = rows.map((w) => w.id);
+    const usages = woIds.length
+      ? db
+          .select({
+            partId: partUsages.partId,
+            workOrderId: partUsages.workOrderId,
+            qty: partUsages.qty,
+            partName: parts.name,
+            unitCost: parts.unitCost,
+          })
+          .from(partUsages)
+          .innerJoin(parts, eq(partUsages.partId, parts.id))
+          .all()
+          .filter((u) => u.workOrderId != null && woIds.includes(u.workOrderId))
+      : [];
+    const repuestosMap = new Map<number, { partName: string; qty: number; unitCost: number | null; importe: number }>();
+    for (const u of usages) {
+      const prev = repuestosMap.get(u.partId) ?? { partName: u.partName, qty: 0, unitCost: u.unitCost, importe: 0 };
+      prev.qty += u.qty;
+      prev.importe += (u.unitCost ?? 0) * u.qty;
+      repuestosMap.set(u.partId, prev);
+    }
+    const repuestos = [...repuestosMap.values()];
+
+    const costeOts = rows.reduce((s, w) => s + (w.cost ?? 0), 0);
+    const horas = rows.reduce((s, w) => s + (w.hours ?? 0), 0);
+    const costeRepuestos = repuestos.reduce((s, r) => s + r.importe, 0);
+
+    return {
+      fecha,
+      centro: getCenterSettings(),
+      tecnico: tecnico ?? null,
+      ots,
+      repuestos,
+      totales: { ots: ots.length, horas: Math.round(horas * 10) / 10, costeOts, costeRepuestos, costeTotal: costeOts + costeRepuestos },
+    };
   });
 }

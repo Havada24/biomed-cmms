@@ -672,3 +672,44 @@ export const anualRd1616Schema = z.object({
   }),
 });
 export type AnualRd1616 = z.infer<typeof anualRd1616Schema>;
+
+// ── Informe de visita / cierre de servicio ────────────────────────
+export const visitaOtsRowSchema = z.object({
+  id: z.number().int(),
+  equipmentId: z.number().int(),
+  equipmentName: z.string(),
+  inventoryNo: z.string().nullable(),
+  department: z.string(),
+  type: z.string(),
+  priority: z.string().nullable(),
+  description: z.string().nullable(),
+  resolution: z.string().nullable(),
+  signedBy: z.string().nullable(),
+  hours: z.number().nullable(),
+  cost: z.number().nullable(),
+});
+export type VisitaOtsRow = z.infer<typeof visitaOtsRowSchema>;
+
+export const visitaRepuestoRowSchema = z.object({
+  partName: z.string(),
+  qty: z.number().int(),
+  unitCost: z.number().nullable(),
+  importe: z.number(),
+});
+export type VisitaRepuestoRow = z.infer<typeof visitaRepuestoRowSchema>;
+
+export const visitaReportSchema = z.object({
+  fecha: z.string(),
+  centro: centerSettingsSchema,
+  tecnico: z.string().nullable(),
+  ots: z.array(visitaOtsRowSchema),
+  repuestos: z.array(visitaRepuestoRowSchema),
+  totales: z.object({
+    ots: z.number().int(),
+    horas: z.number(),
+    costeOts: z.number(),
+    costeRepuestos: z.number(),
+    costeTotal: z.number(),
+  }),
+});
+export type VisitaReport = z.infer<typeof visitaReportSchema>;

@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, FileText } from "lucide-react";
 import type { PublicSettings, WorkOrder } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
@@ -29,6 +30,7 @@ export default function BatchCompleteModal({ wos, onClose }: Props) {
   const [sigUrl, setSigUrl] = useState<string | null>(null);
   const [strokes, setStrokes] = useState(0);
   const [warning, setWarning] = useState<string | null>(null);
+  const [done, setDone] = useState<{ fecha: string; tecnico: string } | null>(null);
 
   const { data: settings } = useQuery({
     queryKey: ["settings-public"],
@@ -59,7 +61,7 @@ export default function BatchCompleteModal({ wos, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
       qc.invalidateQueries({ queryKey: ["equipment"] });
-      onClose();
+      setDone({ fecha: new Date().toISOString().slice(0, 10), tecnico: signer.trim() });
     },
     onError: (e) => setWarning(e instanceof Error ? e.message : "No se pudo cerrar el lote"),
   });
@@ -118,20 +120,42 @@ export default function BatchCompleteModal({ wos, onClose }: Props) {
 
         {warning && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{warning}</p>}
 
+        {done && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700">
+              <CheckCircle2 size={15} /> {ids.length} OTs cerradas y firmadas correctamente.
+            </p>
+            <p className="mt-1 text-xs text-emerald-600">
+              Genera ahora el documento de auditoría de la visita (firmas, repuestos y coste).
+            </p>
+            <div className="mt-3 flex gap-2">
+              <Link
+                to={`/informe-visita?fecha=${done.fecha}${done.tecnico ? `&tecnico=${encodeURIComponent(done.tecnico)}` : ""}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-700"
+              >
+                <FileText size={14} /> Ver informe de la visita
+              </Link>
+              <Button variant="secondary" onClick={onClose}>Cerrar</Button>
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between">
           <p className="text-xs text-slate-400">
             Cada OT se cierra con su propio hash de firma (SHA-256) y queda en el registro de auditoría.
           </p>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={onClose}>Cancelar</Button>
-            <Button
-              onClick={() => complete.mutate()}
-              disabled={complete.isPending || !resolution.trim() || !signer.trim() || !firmaValida}
-              className="!bg-emerald-600 hover:!bg-emerald-700"
-            >
-              <CheckCircle2 size={15} /> {complete.isPending ? "Cerrando…" : `Firmar y cerrar ${ids.length} OTs`}
-            </Button>
-          </div>
+          {!done && (
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={onClose}>Cancelar</Button>
+              <Button
+                onClick={() => complete.mutate()}
+                disabled={complete.isPending || !resolution.trim() || !signer.trim() || !firmaValida}
+                className="!bg-emerald-600 hover:!bg-emerald-700"
+              >
+                <CheckCircle2 size={15} /> {complete.isPending ? "Cerrando…" : `Firmar y cerrar ${ids.length} OTs`}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </Modal>

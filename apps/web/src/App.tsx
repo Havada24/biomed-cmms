@@ -12,6 +12,7 @@ import Tests from "./pages/Tests";
 import Calibration from "./pages/Calibration";
 import EquipmentReportPage from "./pages/EquipmentReport";
 import Reports from "./pages/Reports";
+import InformeVisita from "./pages/InformeVisita";
 import Users from "./pages/Users";
 import Settings from "./pages/Settings";
 import Parts from "./pages/Parts";
@@ -55,6 +56,7 @@ export default function App() {
           <Route path="verificaciones" element={<Tests />} />
           <Route path="calibracion" element={<Calibration />} />
           <Route path="informes" element={<Reports />} />
+          <Route path="informe-visita" element={<InformeVisita />} />
           <Route element={<RequireRole roles={["admin", "tecnico"]} />}>
             <Route path="repuestos" element={<Parts />} />
             <Route path="contratos" element={<Contracts />} />

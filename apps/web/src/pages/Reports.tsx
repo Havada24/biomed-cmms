@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Boxes, CheckCircle2, Clock, Euro, FileCheck2, Gauge, Printer, ShieldAlert, Wrench } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowRight, BarChart3, Boxes, CheckCircle2, ClipboardCheck, Clock, Euro, FileCheck2, Gauge, Printer, ShieldAlert, Wrench } from "lucide-react";
 import type { AnualRd1616, CostPerEquipment, FiabilidadRow, Reports } from "@biomed/shared";
 import { apiGet } from "../api";
 import { Badge, Card, EmptyState, fmtMoney, PageHeader } from "../components/ui";
@@ -60,6 +61,20 @@ export default function Reports() {
         subtitle="Indicadores de mantenimiento y cumplimiento del plan. Al acabar, usa el botón para imprimir/PDF."
         actions={<button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"><Printer size={15} /> Imprimir / PDF</button>}
       />
+
+      <Link
+        to="/informe-visita"
+        className="mb-6 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm transition hover:border-blue-300"
+      >
+        <div className="flex items-center gap-3">
+          <div className="grid h-9 w-9 place-items-center rounded-lg bg-blue-50 text-blue-600"><ClipboardCheck size={17} /></div>
+          <div>
+            <p className="text-sm font-medium text-slate-700">Informe de visita / cierre de servicio</p>
+            <p className="text-xs text-slate-400">OTs cerradas en un día: firmas, repuestos consumidos y coste — documento imprimible.</p>
+          </div>
+        </div>
+        <ArrowRight size={16} className="text-slate-300" />
+      </Link>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
