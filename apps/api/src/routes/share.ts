@@ -14,6 +14,9 @@ import { buildAnualRd1616 } from "../lib/rd1616.ts";
 const DAY = 24 * 3600 * 1000;
 const tokenParams = z.object({ token: z.string().min(10) });
 
+// API pública de auditoría: acotada por token, pero también limitada por IP
+const publicLimit = { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } } as const;
+
 /** El token es válido si existe y no ha caducado. */
 function tokenOk(token: string): boolean {
   const row = db.select().from(shareLinks).where(eq(shareLinks.token, token)).get();
@@ -59,7 +62,7 @@ export async function shareRoutes(app: FastifyInstance) {
   });
 
   // ── API pública de solo lectura (validada por token) ───────────
-  app.get("/api/share/:token/resumen", async (req, reply) => {
+  app.get("/api/share/:token/resumen", publicLimit, async (req, reply) => {
     const p = tokenParams.parse(req.params);
     if (!tokenOk(p.token)) return reply.code(401).send({ error: "Enlace de auditoría no válido o caducado" });
 
@@ -78,7 +81,7 @@ export async function shareRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get("/api/share/:token/equipment", async (req, reply) => {
+  app.get("/api/share/:token/equipment", publicLimit, async (req, reply) => {
     const p = tokenParams.parse(req.params);
     if (!tokenOk(p.token)) return reply.code(401).send({ error: "Enlace de auditoría no válido o caducado" });
     const q = z
@@ -97,13 +100,13 @@ export async function shareRoutes(app: FastifyInstance) {
     return { items, total, page: q.page, pageSize: q.pageSize };
   });
 
-  app.get("/api/share/:token/anual", async (req, reply) => {
+  app.get("/api/share/:token/anual", publicLimit, async (req, reply) => {
     const p = tokenParams.parse(req.params);
     if (!tokenOk(p.token)) return reply.code(401).send({ error: "Enlace de auditoría no válido o caducado" });
     return buildAnualRd1616(new Date().getFullYear());
   });
 
-  app.get("/api/share/:token/certificados", async (req, reply) => {
+  app.get("/api/share/:token/certificados", publicLimit, async (req, reply) => {
     const p = tokenParams.parse(req.params);
     if (!tokenOk(p.token)) return reply.code(401).send({ error: "Enlace de auditoría no válido o caducado" });
     const q = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(req.query);
@@ -128,7 +131,7 @@ export async function shareRoutes(app: FastifyInstance) {
   });
 
   // Descarga del PDF del certificado con el token (los /uploads exigen sesión)
-  app.get("/api/share/:token/file/:storedName", async (req, reply) => {
+  app.get("/api/share/:token/file/:storedName", publicLimit, async (req, reply) => {
     const p = tokenParams.parse(req.params);
     if (!tokenOk(p.token)) return reply.code(401).send({ error: "Enlace de auditoría no válido o caducado" });
     const { storedName } = z.object({ storedName: z.string().min(3) }).parse(req.params);

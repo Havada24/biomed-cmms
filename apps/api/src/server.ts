@@ -6,6 +6,7 @@ import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
+import rateLimit from "@fastify/rate-limit";
 
 import { authRoutes } from "./routes/auth.ts";
 import { equipmentRoutes } from "./routes/equipment.ts";
@@ -37,13 +38,32 @@ const app = Fastify({ logger: true });
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";
-const JWT_SECRET = process.env.JWT_SECRET ?? "dev-secret-change-me-in-production";
-if (JWT_SECRET === "dev-secret-change-me-in-production") {
-  app.log.warn("⚠️  JWT_SECRET no definido en el entorno. Copia .env.example a .env y configura un secreto propio.");
+const NODE_ENV = process.env.NODE_ENV ?? "development";
+const DEFAULT_SECRET = "dev-secret-change-me-in-production";
+const JWT_SECRET = process.env.JWT_SECRET ?? "";
+if (!JWT_SECRET || JWT_SECRET === DEFAULT_SECRET) {
+  app.log.warn("⚠️  JWT_SECRET no definido (o usando el valor de ejemplo). Copia .env.example a .env y configura un secreto propio (openssl rand -hex 32).");
+  if (NODE_ENV === "production") {
+    app.log.fatal("Abortando el arranque: en producción JWT_SECRET debe configurarse en el entorno.");
+    process.exit(1);
+  }
 }
+const secret = JWT_SECRET || DEFAULT_SECRET;
 
 await app.register(cors, { origin: true });
-await app.register(jwt, { secret: JWT_SECRET });
+await app.register(jwt, { secret });
+// Protección básica contra fuerza bruta y abuso: límite global amplio y
+// límites estrictos por ruta (login y API pública de auditoría) en routes/*.
+await app.register(rateLimit, {
+  global: true,
+  max: 600,
+  timeWindow: "1 minute",
+  ban: 5,
+  errorResponseBuilder: (req, context) => ({
+    error: "Demasiadas peticiones. Inténtalo de nuevo en un minuto.",
+    statusCode: 429,
+  }),
+});
 await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 fs.mkdirSync(uploadsDir, { recursive: true });
 

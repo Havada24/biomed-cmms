@@ -14,6 +14,7 @@
     "build": "npm run build -w @biomed/web && npm run build -w @biomed/api",
     "db:push": "npm run db:push -w @biomed/api",
     "db:seed": "npm run db:seed -w @biomed/api",
+    "db:backup": "npm run db:backup -w @biomed/api",
     "typecheck": "npm run typecheck -w @biomed/api && npm run typecheck -w @biomed/web"
   },
   "devDependencies": {

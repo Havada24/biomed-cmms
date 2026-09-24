@@ -9,7 +9,11 @@ import { now } from "../db/client.ts";
 import { requireAuth } from "../auth.ts";
 
 export async function authRoutes(app: FastifyInstance) {
-  app.post("/api/auth/login", async (req, reply) => {
+  // Anti fuerza bruta: 10 intentos por minuto por IP
+  app.post(
+    "/api/auth/login",
+    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
+    async (req, reply) => {
     const body = loginRequestSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Email o contraseña no válidos" });
 

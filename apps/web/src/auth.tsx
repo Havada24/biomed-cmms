@@ -21,17 +21,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
-  // Restaurar sesión desde el token guardado
+  // Restaurar sesión desde el token guardado.
+  // Con reintentos: una caída transitoria del API (reinicio, red) no debe
+  // desloguear al usuario. Solo se descarta el token si falla definitivamente.
   useEffect(() => {
     const token = getToken();
     if (!token) {
       setReady(true);
       return;
     }
-    apiGet<User>("/api/auth/me")
-      .then(setUser)
-      .catch(() => setToken(null))
-      .finally(() => setReady(true));
+    let cancelled = false;
+    const tryMe = async (attempt: number): Promise<void> => {
+      try {
+        const u = await apiGet<User>("/api/auth/me");
+        if (!cancelled) setUser(u);
+      } catch {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+          if (!cancelled) return tryMe(attempt + 1);
+        } else if (!cancelled) {
+          setToken(null);
+        }
+      }
+    };
+    void tryMe(0).finally(() => {
+      if (!cancelled) setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
