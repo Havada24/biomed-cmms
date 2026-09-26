@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ClipboardCopy, Database, ImagePlus, Link2, Mail, Paperclip, Plus, Save, Send, Trash2, XCircle } from "lucide-react";
+import { Building2, ClipboardCopy, Database, ImagePlus, KeyRound, Link2, Mail, Paperclip, Play, Plus, Save, Send, Trash2, Webhook, XCircle } from "lucide-react";
 import type { CenterSettings, Notification, ShareLink, SmtpSettings } from "@biomed/shared";
 import { defaultCenterSettings, defaultSmtpSettings } from "@biomed/shared";
-import { apiGet, apiPost, apiPut } from "../api";
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "../api";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
 import { useToast } from "../components/Toast";
 
@@ -111,7 +111,7 @@ export default function Settings() {
 
   return (
     <div>
-      <PageHeader title="Configuración" subtitle="Centro sanitario, correo (SMTP), copias de seguridad y registro de notificaciones." />
+      <PageHeader title="Configuración" subtitle="Centro sanitario, correo (SMTP), copias de seguridad, registro de notificaciones e integraciones (API pública y webhooks)." />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Centro sanitario" actions={<Building2 size={15} className="text-slate-300" />}>
@@ -285,6 +285,10 @@ export default function Settings() {
       </div>
 
       <div className="mt-6">
+        <IntegrationsCard />
+      </div>
+
+      <div className="mt-6">
         <ShareLinksCard />
       </div>
     </div>
@@ -424,6 +428,280 @@ function CreateShareLinkForm({ onDone }: { onDone: (token: string) => void }) {
       {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
       <div className="flex justify-end">
         <Button type="submit" disabled={create.isPending}>Crear enlace</Button>
+      </div>
+    </form>
+  );
+}
+
+type ApiKeyRow = { id: number; name: string; keyPrefix: string; active: boolean; lastUsedAt: string | null; createdAt: string };
+type WebhookRow = {
+  id: number;
+  name: string;
+  url: string;
+  events: string[];
+  secret: string;
+  active: boolean;
+  createdBy: string;
+  lastTriggeredAt: string | null;
+  lastStatus: number | null;
+  succeededCount: number;
+  failedCount: number;
+  createdAt: string;
+};
+
+const WEBHOOK_EVENT_LABELS: Record<string, string> = {
+  "wo.completed": "OT completada",
+  "aviso.created": "Aviso creado",
+  "parts.low_stock": "Stock bajo mínimo",
+  "nc.created": "No conformidad creada",
+};
+
+/** Integraciones: API pública (claves de acceso) y webhooks de salida. */
+function IntegrationsCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [keyName, setKeyName] = useState("");
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [createWebhook, setCreateWebhook] = useState(false);
+  const [hookMsg, setHookMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const inval = () => {
+    qc.invalidateQueries({ queryKey: ["admin-api-keys"] });
+    qc.invalidateQueries({ queryKey: ["admin-webhooks"] });
+  };
+
+  const { data: keys } = useQuery<ApiKeyRow[]>({
+    queryKey: ["admin-api-keys"],
+    queryFn: () => apiGet<ApiKeyRow[]>("/api/admin/api-keys"),
+  });
+  const { data: webhooks } = useQuery<WebhookRow[]>({
+    queryKey: ["admin-webhooks"],
+    queryFn: () => apiGet<WebhookRow[]>("/api/admin/webhooks"),
+  });
+
+  const copy = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copiado al portapapeles`);
+    } catch {
+      toast.info(text);
+    }
+  };
+
+  const createKey = useMutation({
+    mutationFn: (name: string) => apiPost<{ secret: string }>("/api/admin/api-keys", { name }),
+    onSuccess: (d) => {
+      setRevealed(d.secret);
+      setKeyName("");
+      inval();
+      toast.success("Clave API creada");
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const toggleKey = useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) => apiPatch(`/api/admin/api-keys/${id}`, { active }),
+    onSuccess: () => inval(),
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const deleteKey = useMutation({
+    mutationFn: (id: number) => apiDelete(`/api/admin/api-keys/${id}`),
+    onSuccess: () => { inval(); toast.success("Clave API eliminada"); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const toggleHook = useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) => apiPatch(`/api/admin/webhooks/${id}`, { active }),
+    onSuccess: () => { inval(); toast.success("Webhook actualizado"); },
+    onError: (e) => { setHookMsg({ ok: false, text: (e as Error).message }); toast.error((e as Error).message); },
+  });
+
+  const deleteHook = useMutation({
+    mutationFn: (id: number) => apiDelete(`/api/admin/webhooks/${id}`),
+    onSuccess: () => { inval(); toast.success("Webhook eliminado"); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const testHook = useMutation({
+    mutationFn: (id: number) => apiPost<{ ok: boolean; message: string }>(`/api/admin/webhooks/${id}/test`),
+    onSuccess: (d) => { inval(); d.ok ? toast.success(d.message) : toast.error(d.message); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card title="API pública (claves de acceso)" actions={<KeyRound size={15} className="text-slate-300" />}>
+        <p className="mb-3 text-xs text-slate-500">
+          Permite a sistemas externos (BIE, HIS, cuadros de mando) leer <b>equipos</b> y <b>órdenes de trabajo</b> en modo solo lectura:
+          <code className="mx-1 rounded bg-slate-100 px-1">GET /api/public/v1/equipment</code>,{" "}
+          <code className="mx-1 rounded bg-slate-100 px-1">GET /api/public/v1/equipment/:id</code> y{" "}
+          <code className="mx-1 rounded bg-slate-100 px-1">GET /api/public/v1/work-orders</code> con la cabecera{" "}
+          <code className="rounded bg-slate-100 px-1">Authorization: Bearer bcm_…</code>. El secreto solo se muestra una vez.
+        </p>
+
+        {revealed && (
+          <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2.5">
+            <p className="mb-1 text-xs font-medium text-blue-800">
+              Guarda ahora esta clave: no podrá volver a verse.
+              <button title="Copiar" onClick={() => copy(revealed, "Secreto")} className="ml-2 inline-flex items-center gap-1 rounded border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-normal text-blue-700 hover:bg-blue-100">
+                <ClipboardCopy size={11} /> Copiar
+              </button>
+            </p>
+            <code className="block break-all font-mono text-xs text-blue-900">{revealed}</code>
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => { e.preventDefault(); if (keyName.trim().length >= 3) createKey.mutate(keyName.trim()); }}
+          className="mb-4 flex gap-2"
+        >
+          <input className={inputCls} value={keyName} onChange={(e) => setKeyName(e.target.value)} placeholder="Nombre: HIS, BI, dashboards…" />
+          <Button type="submit" disabled={createKey.isPending || keyName.trim().length < 3}><Plus size={15} /> Crear</Button>
+        </form>
+
+        {!keys || keys.length === 0 ? (
+          <EmptyState message="Sin claves de API. Crea una para habilitar la API pública v1." />
+        ) : (
+          <ul className="space-y-2">
+            {keys.map((k) => (
+              <li key={k.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-slate-700">{k.name}</p>
+                  <p className="font-mono text-[11px] text-slate-400">
+                    {k.keyPrefix}…{k.lastUsedAt ? ` · último uso ${fmtDate(k.lastUsedAt)}` : " · sin usar"}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button title={k.active ? "Desactivar" : "Activar"} onClick={() => toggleKey.mutate({ id: k.id, active: !k.active })}>
+                    <Badge status={k.active ? "operativo" : "averiado"}>{k.active ? "Activa" : "Inactiva"}</Badge>
+                  </button>
+                  <button
+                    title="Eliminar"
+                    onClick={() => confirm(`¿Eliminar la clave "${k.name}"? Los sistemas que la usen dejarán de acceder.`) && deleteKey.mutate(k.id)}
+                    className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card title="Webhooks (eventos de negocio)" actions={<Webhook size={15} className="text-slate-300" />}>
+        <p className="mb-3 text-xs text-slate-500">
+          POST firmado con <b>HMAC-SHA256</b> a tu receptor cuando ocurre un evento. Cabeceras{" "}
+          <code className="rounded bg-slate-100 px-1">X-Biomed-Event</code> y{" "}
+          <code className="rounded bg-slate-100 px-1">X-Biomed-Signature: sha256=&lt;hmac del body&gt;</code>. Verifica la firma con el
+          secreto para descartar transmisiones no auténticas.
+        </p>
+
+        <div className="mb-3 flex justify-between gap-2">
+          <Button onClick={() => setCreateWebhook(true)}><Plus size={15} /> Crear webhook</Button>
+        </div>
+        {hookMsg && <p className={`mb-2 rounded-lg px-3 py-2 text-xs ${hookMsg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{hookMsg.text}</p>}
+
+        {!webhooks || webhooks.length === 0 ? (
+          <EmptyState message="Sin webhooks configurados. Al crear uno, recibirás los eventos seleccionados." />
+        ) : (
+          <ul className="max-h-[430px] space-y-2 overflow-y-auto pr-1">
+            {webhooks.map((h) => (
+              <li key={h.id} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-sm font-medium text-slate-700">{h.name}</p>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {testHook.isPending ? null : (
+                      <button title="Enviar evento de prueba" onClick={() => testHook.mutate(h.id)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600">
+                        <Play size={13} />
+                      </button>
+                    )}
+                    <button title={h.active ? "Desactivar" : "Activar"} onClick={() => toggleHook.mutate({ id: h.id, active: !h.active })}>
+                      <Badge status={h.active ? "operativo" : "averiado"}>{h.active ? "Activo" : "Pausado"}</Badge>
+                    </button>
+                    <button
+                      title="Eliminar"
+                      onClick={() => confirm(`¿Eliminar el webhook "${h.name}"?`) && deleteHook.mutate(h.id)}
+                      className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">{h.url}</p>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {h.events.map((ev) => (
+                    <span key={ev} className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500 ring-1 ring-slate-200">
+                      {WEBHOOK_EVENT_LABELS[ev] ?? ev}
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  {h.succeededCount} correctos · {h.failedCount} fallidos
+                  {h.lastStatus && <span className="ml-1">· último HTTP {h.lastStatus}</span>}
+                  {h.lastTriggeredAt && <span className="ml-1">· {fmtDate(h.lastTriggeredAt)}</span>}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Modal open={createWebhook} onClose={() => setCreateWebhook(false)} title="Nuevo webhook">
+        <CreateWebhookForm
+          onDone={(secret) => {
+            setCreateWebhook(false);
+            inval();
+            setHookMsg({ ok: true, text: "Webhook creado. Secreto de firma (solo se muestra una vez):" });
+            toast.success("Webhook creado");
+            copy(secret, "Secreto de firma");
+          }}
+        />
+      </Modal>
+    </div>
+  );
+}
+
+function CreateWebhookForm({ onDone }: { onDone: (secret: string) => void }) {
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [events, setEvents] = useState<string[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: () => apiPost<{ secret: string }>("/api/admin/webhooks", { name, url, events }),
+    onSuccess: (d) => onDone(d.secret),
+    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+  });
+  const toggleEv = (ev: string) =>
+    setEvents((prev) => (prev.includes(ev) ? prev.filter((x) => x !== ev) : [...prev, ev]));
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (name.trim() && url.trim() && events.length > 0) create.mutate(); }}
+      className="space-y-4"
+    >
+      <Field label="Nombre" required>
+        <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Integración con BIE / proveedor…" />
+      </Field>
+      <Field label="URL receptora" required>
+        <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://integrador.servicio.es/hook" />
+      </Field>
+      <div>
+        <p className="mb-1.5 text-xs font-medium text-slate-600">Eventos (mín. 1)</p>
+        <div className="space-y-1.5">
+          {Object.entries(WEBHOOK_EVENT_LABELS).map(([ev, label]) => (
+            <label key={ev} className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+              <input type="checkbox" className="h-4 w-4 accent-blue-600" checked={events.includes(ev)} onChange={() => toggleEv(ev)} />
+              <span>{label}</span>
+              <code className="rounded bg-slate-100 px-1 text-[10px] text-slate-400">{ev}</code>
+            </label>
+          ))}
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">Se genera un secreto automáticamente para firmar las peticiones; se muestra al crear.</p>
+      {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={create.isPending || !name.trim() || !url.trim() || events.length === 0}>Crear webhook</Button>
       </div>
     </form>
   );

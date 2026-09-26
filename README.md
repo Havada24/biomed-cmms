@@ -71,7 +71,7 @@ La web es **instalable** (manifest + iconos) y funciona **offline en modo lectur
 ## Verificación (tests)
 
 ```bash
-npm test               # suite vitest del API: 45 tests (BD aislada en /tmp, sin tocar la real)
+npm test               # suite vitest del API: 58 tests (BD aislada en /tmp, sin tocar la real)
 npm run typecheck      # typecheck API + Web
 ```
 
@@ -89,6 +89,11 @@ Cubre dos suites:
   contratos, calibración, backups automáticos (integridad + rotación),
   journal de migraciones (`schema_migrations`) y notificaciones push
   (clave VAPID pública, alta/baja de suscripciones y validación de la suscripción).
+- **Integraciones (13):** API pública v1 (creación de clave `bcm_…`, solo hash en
+  BD, lecturas de equipos/OT autenticadas, revocación por desactivación/borrado) y
+  webhooks (validación, secreto de firma, entrega firmada HMAC-SHA256 verificada
+  contra un receptor local, disparo real del evento `aviso.created` por QR y
+  contadores de éxito/fallo).
 
 CI en GitHub Actions: job **API** (typecheck + tests) y job **Web** (typecheck + build SPA).
 
@@ -139,12 +144,69 @@ docker compose up -d --build   # SPA → http://localhost:8080
 
 - Para el email (avisos y certificados) configura el SMTP desde *Configuración* de la app.
 
+## API pública y webhooks
+
+El admin gestiona claves y webhooks desde **Configuración → Integraciones** (migración 0003).
+
+### API pública v1 (solo lectura)
+
+Autenticación con clave tipo `bcm_<hex>` (cabecera `Authorization: Bearer bcm_…`).
+La clave se muestra **una vez** al crearla; en BD solo se guarda su SHA-256 y un prefijo
+identificativo. Desactivar o borrar una clave la revoca al instante. Las rutas tienen
+rate-limit propio (120/min por IP) además del global.
+
+```
+GET /api/public/v1/equipment?page=1&pageSize=50&search=&category=&status=
+GET /api/public/v1/equipment/:id
+GET /api/public/v1/work-orders?limit=50&status=
+```
+
+Ejemplo:
+
+```bash
+curl -H "Authorization: Bearer bcm_…" "http://localhost:4000/api/public/v1/equipment?category=Monitorización"
+```
+
+### Webhooks de salida (eventos de negocio)
+
+Al ocurrir un evento, el API hace un `POST` firmado a las URLs suscritas (entrega
+asíncrona, timeout 10 s, nunca bloquea la petición origen). Eventos disponibles:
+
+| Evento           | Se dispara cuando…                                          |
+|------------------|-------------------------------------------------------------|
+| `wo.completed`   | Se cierra una OT (individual o en lote)                     |
+| `aviso.created`  | Se registra un aviso (también el público de los QR)         |
+| `parts.low_stock`| El consumo deja un repuesto bajo su mínimo                  |
+| `nc.created`     | Se registra una no conformidad                              |
+
+Cabeceras del POST:
+
+```
+X-Biomed-Event:     <evento>
+X-Biomed-Signature: sha256=<HMAC-SHA256 del body con el secreto de la suscripción>
+Content-Type:       application/json
+```
+
+Body: `{ "event", "payload", "sentAt" }`. El receptor debe **verificar la firma** con el
+secreto (que se muestra una vez al crear la suscripción) para descartar transmisiones
+no auténticas. Ejemplo de verificación:
+
+```bash
+echo -n "$(cat body.json)" | openssl dgst -sha256 -hmac "$SECRETO" | awk '{print "sha256=" $2}'
+```
+
+Cada suscripción guarda contadores de éxito/fallo y el último estado HTTP; desde la UI
+se puede enviar un **evento de prueba** (`POST /api/admin/webhooks/:id/test`).
+
 ## Estado
 
 **MVP completado** y vuelta de calidad aplicada: calibración ISO/IEC 17025, calidad ISO 9001 (NCs),
 contratos y garantías, stock de repuestos, informes PDF y libro de certificados, paginación en
 listados, interfaz responsive, esquemas versionados, copias de seguridad automáticas con
-verificación de integridad y **PWA instalable con modo offline** (app shell + lecturas en caché).
+verificación de integridad, **PWA instalable con modo offline** (app shell + lecturas en caché),
+**notificaciones push (Web Push)**, **códigos QR** en equipos y avisos públicos,
+**escaneo QR con cámara**, y **API pública v1 + webhooks firmados** para integración
+con sistemas externos (BIE/HIS/BI).
 
-Pendiente del roadmap: **v0.3** → multi-centro, API pública/webhooks, ERP.
+Pendiente del roadmap: **v0.3** → multi-centro y ERP.
 Detalle con estado por módulo en `docs/ESPECIFICACION.md`.

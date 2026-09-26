@@ -98,7 +98,7 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 | Validación | Zod en `packages/shared` (contratos compartidos FE/API) |
 | Testing/CI | Vitest (API, BD aislada por worker) + GitHub Actions (jobs API y Web) |
 | PWA | vite-plugin-pwa + Workbox (precache del shell, NetworkFirst para lecturas `/api`) + Web Push (web-push, suscripciones `push_subscriptions`) |
-| Extras | QR (react-qr-code + lector jsQR con cámara), Nodemailer (SMTP), rate-limit, helmet + CSP |
+| Extras | QR (react-qr-code + lector jsQR con cámara), Nodemailer (SMTP), rate-limit, helmet + CSP, webhooks con firma HMAC-SHA256 (node:crypto, fetch con timeout) |
 
 ## 5. Roadmap (estado 2026-09)
 
@@ -130,10 +130,15 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
   aviso de avería o asignarse una OT se notifica al técnico/admin aunque la app esté cerrada.
   SW con `push`/`notificationclick` (inyectado con `injectManifest`). VAPID opcional (`.env`); sin él,
   el toggle se oculta y no se envía nada sin romper nada.
+- ✅ API pública v1 + webhooks (migración 0003): claves `bcm_…` de solo lectura para
+  integración externa (equipos y OTs) con rate-limit; webhooks firmados HMAC-SHA256
+  (`X-Biomed-Event`, `X-Biomed-Signature`) para `wo.completed`, `aviso.created`,
+  `parts.low_stock` y `nc.created`, con contadores y envío de prueba. UI en
+  Configuración → Integraciones.
 
 ### v0.3 (mercado) ☐ planificado
-- ☐ Multi-centro / multi-tenant
-- ☐ API pública + webhooks
+- ☐ Multi-centro / multi-tenant (las tablas de integración ya son tenancy-ready: pueden
+  recibir `center_id` sin romper el esquema)
 - ☐ Integración con ERP/historia clínica
 - ☐ Modelo SaaS con self-host free
 
@@ -150,6 +155,8 @@ Módulos añadidos:
 - **Calibración:** `calibration_instruments`, `calibration_events`
 - **Calidad:** `non_conformities`
 - **Operativos:** `attachments`, `share_links`, `app_settings`,
-  `push_subscriptions` (Web Push por usuario), `schema_migrations` (journal de migraciones, creado por `migrate.ts`)
+  `push_subscriptions` (Web Push por usuario), `api_keys` (solo hash + prefijo de la
+  clave público), `webhook_subscriptions` (URL, eventos, secreto de firma y contadores),
+  `schema_migrations` (journal de migraciones, creado por `migrate.ts`)
 
 Ver `apps/api/src/db/schema.ts`; las migraciones versionadas viven en `apps/api/src/db/migrate.ts`.

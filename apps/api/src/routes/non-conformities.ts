@@ -6,6 +6,7 @@ import { nonConformities } from "../db/schema.ts";
 import { NC_SOURCES, NC_STATES, ncCloseSchema, ncInputSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
+import { triggerWebhooks } from "../lib/webhooks.ts";
 
 /** Código secuencial por año: NC-2026-001 */
 export function nextCode(): string {
@@ -72,6 +73,14 @@ export async function nonConformityRoutes(app: FastifyInstance) {
       .returning()
       .get();
     audit(req.authUser!.name, "nc_creada", "non_conformity", row.id, { code: row.code, title: row.title });
+    void triggerWebhooks("nc.created", {
+      ncId: row.id,
+      code: row.code,
+      title: row.title,
+      severity: row.severity,
+      source: row.source,
+      reportedBy: row.reportedBy,
+    });
     return reply.code(201).send(row);
   });
 

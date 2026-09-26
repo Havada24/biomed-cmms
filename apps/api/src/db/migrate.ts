@@ -331,6 +331,38 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );`);
     },
   },
+  {
+    version: "0003",
+    name: "api_publica_webhooks",
+    up: () => {
+      // Claves de API pública (solo se guarda el hash) y suscripciones de webhook.
+      sqlite.exec(`
+CREATE TABLE IF NOT EXISTS api_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  key_prefix TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  last_used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS webhook_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  url TEXT NOT NULL,
+  events TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  last_triggered_at TEXT,
+  last_status INTEGER,
+  succeeded_count INTEGER NOT NULL DEFAULT 0,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);`);
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */

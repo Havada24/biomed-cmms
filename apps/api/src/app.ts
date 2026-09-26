@@ -34,6 +34,8 @@ import { purchaseOrderRoutes } from "./routes/purchase-orders.ts";
 import { shareRoutes } from "./routes/share.ts";
 import { nonConformityRoutes } from "./routes/non-conformities.ts";
 import { pushRoutes } from "./routes/push.ts";
+import { publicApiRoutes } from "./routes/public.ts";
+import { integrationRoutes } from "./routes/integrations.ts";
 import { requireAuth } from "./auth.ts";
 import { eq } from "drizzle-orm";
 import { db } from "./db/client.ts";
@@ -172,6 +174,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(shareRoutes);
   await app.register(nonConformityRoutes);
   await app.register(pushRoutes);
+  await app.register(publicApiRoutes);
+  await app.register(integrationRoutes);
 
   app.get("/api/health", async () => ({ status: "ok", time: new Date().toISOString() }));
 

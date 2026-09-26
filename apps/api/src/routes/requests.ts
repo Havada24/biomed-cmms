@@ -7,6 +7,7 @@ import { serviceRequestInputSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
 import { notifyRecipients } from "../lib/mailer.ts";
 import { sendPushToRoles } from "../lib/push.ts";
+import { triggerWebhooks } from "../lib/webhooks.ts";
 import { audit } from "../lib/audit.ts";
 
 export async function requestRoutes(app: FastifyInstance) {
@@ -45,6 +46,13 @@ export async function requestRoutes(app: FastifyInstance) {
       url: "/avisos",
     });
     audit(req.authUser!.name, "aviso_creado", "request", row.id, { equipmentId: row.equipmentId });
+    void triggerWebhooks("aviso.created", {
+      requestId: row.id,
+      equipmentId: row.equipmentId,
+      status: row.status,
+      reportedBy: row.reportedBy,
+      description: row.description,
+    });
     return reply.code(201).send(row);
   });
 
@@ -78,6 +86,14 @@ export async function requestRoutes(app: FastifyInstance) {
           url: "/avisos",
         });
         audit("Sistema", "aviso_publico", "request", row.id, { equipmentId: row.equipmentId, ip: req.ip });
+        void triggerWebhooks("aviso.created", {
+          requestId: row.id,
+          equipmentId: row.equipmentId,
+          status: row.status,
+          reportedBy: row.reportedBy,
+          description: row.description,
+          source: "qr_publico",
+        });
       }
       return reply.code(201).send({ ok: true, message: "Aviso registrado" });
     }

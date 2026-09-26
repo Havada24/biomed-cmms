@@ -7,6 +7,7 @@ import { partInputSchema, partUsageSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { notifyInApp } from "../lib/notify.ts";
+import { triggerWebhooks } from "../lib/webhooks.ts";
 
 const SORTABLE = {
   name: parts.name,
@@ -112,6 +113,14 @@ export async function partRoutes(app: FastifyInstance) {
     // Alerta in-app inmediata si el stock queda bajo el mínimo
     if (part.stock - body.data.qty < part.minStock) {
       notifyInApp("repuesto_bajo_minimo", `Repuesto bajo mínimo: ${part.name}`, `Stock: ${part.stock - body.data.qty} ${part.unit} · mínimo ${part.minStock} ${part.unit}`, ["tecnico", "admin"]);
+      void triggerWebhooks("parts.low_stock", {
+        partId: id,
+        name: part.name,
+        stock: part.stock - body.data.qty,
+        unit: part.unit,
+        minStock: part.minStock,
+        workOrderId: body.data.workOrderId ?? null,
+      });
     }
 
     return reply.code(201).send({ usage: row, remaining: part.stock - body.data.qty, partName: part.name });

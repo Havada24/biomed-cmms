@@ -9,6 +9,7 @@ import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { getFlag } from "../lib/settings.ts";
 import { sendPushToAssignees } from "../lib/push.ts";
+import { triggerWebhooks } from "../lib/webhooks.ts";
 
 const woColumns = {
   id: workOrders.id,
@@ -259,6 +260,16 @@ export async function workOrderRoutes(app: FastifyInstance) {
       hours: body.data.hours ?? null,
       signedHash: signedHash.slice(0, 16),
     });
+    void triggerWebhooks("wo.completed", {
+      workOrderId: id,
+      equipmentId: wo.equipmentId,
+      type: wo.type,
+      status: "completada",
+      closedAt,
+      operator: req.authUser!.name,
+      cost: body.data.cost ?? null,
+      hours: body.data.hours ?? null,
+    });
     return { ...row, signedHash };
   });
 
@@ -327,6 +338,17 @@ export async function workOrderRoutes(app: FastifyInstance) {
         cost: body.data.cost ?? null,
         hours: body.data.hours ?? null,
         signedHash: signedHash.slice(0, 16),
+      });
+      void triggerWebhooks("wo.completed", {
+        workOrderId: id,
+        equipmentId: wo.equipmentId,
+        type: wo.type,
+        status: "completada",
+        closedAt,
+        operator: req.authUser!.name,
+        cost: body.data.cost ?? null,
+        hours: body.data.hours ?? null,
+        mode: "lote",
       });
       okIds.push(id);
     }

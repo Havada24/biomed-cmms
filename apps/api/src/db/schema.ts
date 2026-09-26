@@ -22,6 +22,35 @@ export const pushSubscriptions = sqliteTable("push_subscriptions", {
   createdAt: text("created_at").notNull(),
 });
 
+export const apiKeys = sqliteTable("api_keys", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  // Nunca se guarda la clave en claro: solo su SHA-256 + un prefijo para identificarla.
+  keyHash: text("key_hash").notNull().unique(),
+  keyPrefix: text("key_prefix").notNull(),
+  createdBy: text("created_by").notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  lastUsedAt: text("last_used_at"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const webhookSubscriptions = sqliteTable("webhook_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  // JSON array con los eventos suscritos (wo.completed, aviso.created, parts.low_stock, nc.created)
+  events: text("events").notNull(),
+  // Secreto compartido para firmar con HMAC-SHA256: X-Biomed-Signature
+  secret: text("secret").notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdBy: text("created_by").notNull(),
+  lastTriggeredAt: text("last_triggered_at"),
+  lastStatus: integer("last_status"),
+  succeededCount: integer("succeeded_count").notNull().default(0),
+  failedCount: integer("failed_count").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+});
+
 export const equipment = sqliteTable("equipment", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
