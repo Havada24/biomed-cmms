@@ -7,6 +7,7 @@ import { users } from "../db/schema.ts";
 import { loginRequestSchema } from "@biomed/shared";
 import { now } from "../db/client.ts";
 import { requireAuth } from "../auth.ts";
+import { audit } from "../lib/audit.ts";
 
 export async function authRoutes(app: FastifyInstance) {
   // Anti fuerza bruta: 10 intentos por minuto por IP
@@ -52,5 +53,23 @@ export async function authRoutes(app: FastifyInstance) {
       .returning()
       .get();
     return { id: row.id, name: row.name, email: row.email, role: row.role, active: true, createdAt: row.createdAt };
+  });
+
+  // Cambio de contraseña por el propio usuario (sesión iniciada)
+  app.post("/api/auth/change-password", { preHandler: requireAuth }, async (req, reply) => {
+    const body = z
+      .object({ currentPassword: z.string().min(1), newPassword: z.string().min(6) })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "La nueva contraseña debe tener al menos 6 caracteres" });
+    const user = db.select().from(users).where(eq(users.id, req.authUser!.id)).get();
+    if (!user || !(await bcrypt.compare(body.data.currentPassword, user.passwordHash))) {
+      return reply.code(401).send({ error: "La contraseña actual no es correcta" });
+    }
+    db.update(users)
+      .set({ passwordHash: await bcrypt.hash(body.data.newPassword, 10) })
+      .where(eq(users.id, user.id))
+      .run();
+    audit(req.authUser!.name, "password_cambiada", "user", user.id, {});
+    return { ok: true };
   });
 }

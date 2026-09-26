@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import fs from "node:fs";
 import path from "node:path";
 import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
 import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
@@ -66,6 +67,13 @@ if (!JWT_SECRET || JWT_SECRET === DEFAULT_SECRET) {
 const secret = JWT_SECRET || DEFAULT_SECRET;
 
 await app.register(cors, { origin: true });
+// Cabeceras de seguridad (helmet): CSP estricta en producción, nosniff,
+// anti-clickjacking y referrer seguro. crossOriginResourcePolicy 'cross-origin'
+// para que la SPA (otro origen) pueda mostrar /uploads/* y certificados.
+await app.register(helmet, {
+  contentSecurityPolicy: NODE_ENV === "production" ? undefined : false,
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+});
 await app.register(jwt, { secret });
 // Protección básica contra fuerza bruta y abuso: límite global amplio y
 // límites estrictos por ruta (login y API pública de auditoría) en routes/*.

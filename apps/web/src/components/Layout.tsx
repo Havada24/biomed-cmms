@@ -1,7 +1,10 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, TestTubes, Users } from "lucide-react";
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, TestTubes, Users } from "lucide-react";
 import { useAuth } from "../auth";
-import { humanize, Badge } from "./ui";
+import { humanize, Badge, Button, Field, inputCls, Modal } from "./ui";
+import { apiPost } from "../api";
 import AlertStrip from "./AlertStrip";
 import NotificationBell from "./NotificationBell";
 
@@ -31,6 +34,7 @@ const adminNav = [
 export default function Layout() {
   const { user, logout, hasRole } = useAuth();
   const showAdmin = hasRole("admin");
+  const [passOpen, setPassOpen] = useState(false);
   return (
     <div className="flex min-h-screen">
       <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-300">
@@ -87,6 +91,9 @@ export default function Layout() {
               <Badge status={user?.role ?? ""}>{humanize(user?.role ?? "")}</Badge>
             </div>
           </div>
+          <button onClick={() => setPassOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
+            <KeyRound size={16} /> Cambiar contraseña
+          </button>
           <button onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
             <LogOut size={16} /> Cerrar sesión
           </button>
@@ -101,6 +108,44 @@ export default function Layout() {
           <NotificationBell />
         </div>
       </main>
+      <Modal open={passOpen} onClose={() => setPassOpen(false)} title="Cambiar mi contraseña">
+        <ChangePassword onDone={() => setPassOpen(false)} />
+      </Modal>
     </div>
+  );
+}
+
+function ChangePassword({ onDone }: { onDone: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const mut = useMutation({
+    mutationFn: () => apiPost("/api/auth/change-password", { currentPassword: current, newPassword: next }),
+    onSuccess: onDone,
+  });
+  const mismatch = confirm !== next;
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (!mismatch) mut.mutate(); }}
+      className="space-y-4"
+    >
+      <Field label="Contraseña actual" required>
+        <input className={inputCls} type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+      </Field>
+      <Field label="Nueva contraseña (mín. 6)" required>
+        <input className={inputCls} type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
+      </Field>
+      <Field label="Repite la nueva contraseña" required>
+        <input className={inputCls} type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />
+      </Field>
+      {mismatch && next && <p className="text-xs text-rose-600">Las contraseñas no coinciden</p>}
+      {mut.isError && <p className="text-xs text-rose-600">{mut.error.message}</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" type="button" onClick={onDone}>Cancelar</Button>
+        <Button type="submit" disabled={!current || next.length < 6 || mismatch || mut.isPending}>
+          {mut.isPending ? "Guardando…" : "Guardar contraseña"}
+        </Button>
+      </div>
+    </form>
   );
 }

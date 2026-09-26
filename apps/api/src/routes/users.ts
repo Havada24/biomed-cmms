@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client.ts";
@@ -40,5 +41,17 @@ export async function userRoutes(app: FastifyInstance) {
     const row = db.update(users).set(body.data).where(eq(users.id, id)).returning().get();
     audit(req.authUser!.name, "usuario_actualizado", "user", id, body.data);
     return toPublic(row);
+  });
+
+  // Reset de contraseña por un administrador (p. ej. acceso perdido)
+  app.post("/api/users/:id/reset-password", { preHandler: requireRole("admin") }, async (req, reply) => {
+    const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const body = z.object({ newPassword: z.string().min(6) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "La contraseña debe tener al menos 6 caracteres" });
+    const existing = db.select().from(users).where(eq(users.id, id)).get();
+    if (!existing) return reply.code(404).send({ error: "Usuario no encontrado" });
+    db.update(users).set({ passwordHash: await bcrypt.hash(body.data.newPassword, 10) }).where(eq(users.id, id)).run();
+    audit(req.authUser!.name, "password_reseteada", "user", id, { target: existing.email });
+    return { ok: true };
   });
 }

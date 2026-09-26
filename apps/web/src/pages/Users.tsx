@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, UserCog } from "lucide-react";
+import { Plus, UserCog, KeyRound } from "lucide-react";
 import type { User, UserRole } from "@biomed/shared";
 import { USER_ROLES } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
@@ -9,6 +9,7 @@ import { Badge, Button, Card, Field, fmtDate, humanize, inputCls, Modal, PageHea
 export default function Users() {
   const qc = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
+  const [resetFor, setResetFor] = useState<User | null>(null);
 
   const { data: users, isLoading } = useQuery({ queryKey: ["users"], queryFn: () => apiGet<User[]>("/api/users") });
 
@@ -38,6 +39,7 @@ export default function Users() {
                   <th className="px-3 py-2">Rol</th>
                   <th className="px-3 py-2">Acceso</th>
                   <th className="px-3 py-2">Alta</th>
+                  <th className="px-3 py-2 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -68,6 +70,15 @@ export default function Users() {
                       </button>
                     </td>
                     <td className="px-3 py-2.5 text-xs text-slate-400">{fmtDate(u.createdAt)}</td>
+                    <td className="px-3 py-2.5 text-right">
+                      <button
+                        onClick={() => setResetFor(u)}
+                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                        title="Establecer una nueva contraseña"
+                      >
+                        <KeyRound size={13} className="mr-1 inline" /> Reset contraseña
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -79,7 +90,44 @@ export default function Users() {
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo usuario">
         <CreateUser onDone={() => { setCreateOpen(false); qc.invalidateQueries({ queryKey: ["users"] }); }} />
       </Modal>
+      <Modal open={Boolean(resetFor)} onClose={() => setResetFor(null)} title={`Reset contraseña — ${resetFor?.name ?? ""}`}>
+        {resetFor && <ResetPassword user={resetFor} onDone={() => { setResetFor(null); qc.invalidateQueries({ queryKey: ["users"] }); }} />}
+      </Modal>
     </div>
+  );
+}
+
+function ResetPassword({ user, onDone }: { user: User; onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const mut = useMutation({
+    mutationFn: () => apiPost(`/api/users/${user.id}/reset-password`, { newPassword: password }),
+    onSuccess: onDone,
+  });
+  const mismatch = confirm !== password;
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (!mismatch) mut.mutate(); }}
+      className="space-y-4"
+    >
+      <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        {user.email} — se establece una nueva contraseña de acceso.
+      </p>
+      <Field label="Nueva contraseña (mín. 6)" required>
+        <input className={inputCls} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+      </Field>
+      <Field label="Repite la contraseña" required>
+        <input className={inputCls} type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />
+      </Field>
+      {mismatch && password && <p className="text-xs text-rose-600">Las contraseñas no coinciden</p>}
+      {mut.isError && <p className="text-xs text-rose-600">{mut.error.message}</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" type="button" onClick={onDone}>Cancelar</Button>
+        <Button type="submit" disabled={password.length < 6 || mismatch || mut.isPending}>
+          {mut.isPending ? "Guardando…" : "Establecer contraseña"}
+        </Button>
+      </div>
+    </form>
   );
 }
 
