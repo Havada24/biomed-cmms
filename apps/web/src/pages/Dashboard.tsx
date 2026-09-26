@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Activity, AlertTriangle, BellRing, Clock, Euro, ListTodo, Package, ShieldCheck, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, BellRing, Clock, DollarSign, ListTodo, Package, ShieldCheck, Wrench } from "lucide-react";
 import type { Alerts, Dashboard } from "@biomed/shared";
 import { apiGet } from "../api";
 import { Card, fmtMoney, fmtDate, humanize } from "../components/ui";
@@ -147,7 +147,7 @@ export default function Dashboard() {
               <b>{d.equipment.enMantenimiento}</b>
             </div>
             <div className="flex items-center justify-between rounded-lg bg-slate-100 px-3 py-2 text-slate-600">
-              <span className="flex items-center gap-2"><Euro size={14} /> Coste medio OT</span>
+              <span className="flex items-center gap-2"><DollarSign size={14} /> Coste medio OT</span>
               <b>{fmtMoney(d.workOrders.costeMedio)}</b>
             </div>
           </div>

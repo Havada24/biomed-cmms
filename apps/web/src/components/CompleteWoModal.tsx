@@ -138,7 +138,7 @@ export default function CompleteWoModal({ wo, onClose }: Props) {
               <Field label="Horas">
                 <input type="number" step="0.5" min={0} className={inputCls} value={hours} onChange={(e) => setHours(e.target.value)} />
               </Field>
-              <Field label="Coste (€)">
+              <Field label="Coste (RD$)">
                 <input type="number" step="0.01" min={0} className={inputCls} value={cost} onChange={(e) => setCost(e.target.value)} />
               </Field>
             </div>

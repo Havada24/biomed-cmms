@@ -5,7 +5,7 @@ import { CheckCircle2, FileText } from "lucide-react";
 import type { PublicSettings, WorkOrder } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
-import { Button, Field, inputCls, Modal } from "./ui";
+import { Button, Field, fmtMoney, inputCls, Modal } from "./ui";
 import SignaturePad from "./SignaturePad";
 
 const MIN_STROKES = 2;
@@ -98,14 +98,14 @@ export default function BatchCompleteModal({ wos, onClose }: Props) {
           <Field label="Horas totales">
             <input type="number" step="0.5" min={0} className={inputCls} value={hours} onChange={(e) => setHours(e.target.value)} />
           </Field>
-          <Field label="Coste total (€)">
+          <Field label="Coste total (RD$)">
             <input type="number" step="0.01" min={0} className={inputCls} value={cost} onChange={(e) => setCost(e.target.value)} />
           </Field>
           <Field label="Firmado por" required>
             <input className={inputCls} value={signer} onChange={(e) => setSigner(e.target.value)} placeholder="Nombre y cargo del técnico" />
           </Field>
           <div className="flex items-end pb-1 text-xs text-slate-400">
-            {cost !== "" && `≈ ${costeTotal.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} en ${ids.length} OTs`}
+            {cost !== "" && `≈ ${fmtMoney(costeTotal)} en ${ids.length} OTs`}
           </div>
         </div>
 

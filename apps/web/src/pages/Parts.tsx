@@ -181,7 +181,7 @@ function PartForm({ defaultValues, onDone }: { defaultValues: Part | null; onDon
       <Field label="Ubicación"><input className={inputCls} placeholder="Taller A1…" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></Field>
       <Field label="Stock actual" required><input type="number" min={0} className={inputCls} value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} /></Field>
       <Field label="Mínimo de reposición" required><input type="number" min={0} className={inputCls} value={f.minStock} onChange={(e) => setF({ ...f, minStock: e.target.value })} /></Field>
-      <Field label="Coste unitario (€)"><input type="number" step="0.01" min={0} className={inputCls} value={f.unitCost} onChange={(e) => setF({ ...f, unitCost: e.target.value })} /></Field>
+      <Field label="Coste unitario (RD$)"><input type="number" step="0.01" min={0} className={inputCls} value={f.unitCost} onChange={(e) => setF({ ...f, unitCost: e.target.value })} /></Field>
       <Field label="Unidad"><input className={inputCls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} /></Field>
       <div className="col-span-2"><Field label="Notas"><input className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
       <div className="col-span-2 flex justify-end">
@@ -440,7 +440,7 @@ function PurchaseOrderForm({ onDone }: { onDone: () => void }) {
         <Field label="Cantidad" required>
           <input type="number" min={1} className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} />
         </Field>
-        <Field label="Precio unitario (€)">
+        <Field label="Precio unitario (RD$)">
           <input type="number" step="0.01" min={0} className={inputCls} value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder={part?.unitCost != null ? String(part.unitCost) : "0.00"} />
         </Field>
       </div>

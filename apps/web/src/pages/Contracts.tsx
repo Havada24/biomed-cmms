@@ -213,7 +213,7 @@ function ContractForm({ defaultValues, onDone }: { defaultValues: Contract | nul
       </Field></div>
       <Field label="Fecha de inicio"><input type="date" className={inputCls} value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} /></Field>
       <Field label="Fecha de fin"><input type="date" className={inputCls} value={f.endDate} onChange={(e) => setF({ ...f, endDate: e.target.value })} /></Field>
-      <Field label="Coste anual (€)"><input type="number" step="0.01" min={0} className={inputCls} value={f.annualCost} onChange={(e) => setF({ ...f, annualCost: e.target.value })} /></Field>
+      <Field label="Coste anual (RD$)"><input type="number" step="0.01" min={0} className={inputCls} value={f.annualCost} onChange={(e) => setF({ ...f, annualCost: e.target.value })} /></Field>
       <Field label="Descripción"><input className={inputCls} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
       <div className="col-span-2"><Field label="Notas"><input className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
       <div className="col-span-2 flex justify-end">

@@ -56,7 +56,7 @@ export function fmtDate(iso: string | null | undefined): string {
 
 export function fmtMoney(n: number | null | undefined): string {
   if (n == null) return "—";
-  return `${n.toFixed(2).replace(".", ",")} €`;
+  return `RD$ ${n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 // ── UI básica ─────────────────────────────────────────────────────

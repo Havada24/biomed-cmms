@@ -1,21 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ArrowRight, BarChart3, Boxes, CheckCircle2, ClipboardCheck, Clock, Euro, FileCheck2, Gauge, Printer, ShieldAlert, Wrench } from "lucide-react";
+import { ArrowRight, BarChart3, Boxes, CheckCircle2, ClipboardCheck, Clock, DollarSign, FileCheck2, Gauge, Printer, ShieldAlert, Wrench } from "lucide-react";
 import type { AnualRd1616, CostPerEquipment, FiabilidadRow, Reports } from "@biomed/shared";
 import { apiGet } from "../api";
 import { Badge, Card, EmptyState, fmtMoney, PageHeader } from "../components/ui";
 
 function BarChart({ points, value, label }: { points: Array<{ label: string; completadas: number; coste: number; horas: number }>; value: keyof { completadas: number; coste: number; horas: number }; label: string }) {
   const max = Math.max(1, ...points.map((p) => Number(p[value])));
-  const isEuro = value === "coste";
+  const isMoney = value === "coste";
   return (
     <div>
       <div className="flex h-40 items-end gap-2">
         {points.map((p) => (
           <div key={p.label} className="flex flex-1 flex-col items-center gap-1">
-            <span className="text-[11px] font-semibold text-slate-600">{isEuro ? Math.round(Number(p[value])).toLocaleString("es-ES") : Number(p[value])}</span>
+            <span className="text-[11px] font-semibold text-slate-600">{isMoney ? Math.round(Number(p[value])).toLocaleString("es-ES") : Number(p[value])}</span>
             <div
-              className={`w-full rounded-t-lg transition-all ${isEuro ? "bg-emerald-400" : "bg-blue-500"}`}
+              className={`w-full rounded-t-lg transition-all ${isMoney ? "bg-emerald-400" : "bg-blue-500"}`}
               style={{ height: `${Math.max(2, (Number(p[value]) / max) * 100)}%` }}
             />
             <span className="text-[10px] uppercase text-slate-400">{p.label}</span>
@@ -89,7 +89,7 @@ export default function Reports() {
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><Euro size={19} /></div>
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><DollarSign size={19} /></div>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Coste acumulado</p>
               <p className="text-2xl font-bold text-slate-800">{fmtMoney(totals.coste)}</p>
@@ -123,7 +123,7 @@ export default function Reports() {
         <Card title="Órdenes completadas por mes">
           <BarChart points={byMonth} value="completadas" label="OTs cerradas en los últimos 6 meses." />
         </Card>
-        <Card title="Coste por mes (€)">
+        <Card title="Coste por mes (RD$)">
           <BarChart points={byMonth} value="coste" label="Suma del coste de las OTs cerradas, por mes." />
         </Card>
       </div>
