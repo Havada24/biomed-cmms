@@ -13,6 +13,7 @@
     "@biomed/shared": "*",
     "@tanstack/react-query": "^5.66.0",
     "jspdf": "^4.2.1",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.474.0",
     "papaparse": "^5.4.1",
     "react": "^19.0.0",

@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Menu, Moon, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users, X } from "lucide-react";
+import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Menu, Moon, Package, ScanLine, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users, X } from "lucide-react";
 import type { PublicSettings } from "@biomed/shared";
 import { useAuth } from "../auth";
 import { humanize, Badge, Button, Field, inputCls, Modal } from "./ui";
@@ -11,6 +11,7 @@ import { useToast } from "./Toast";
 import AlertStrip from "./AlertStrip";
 import NotificationBell from "./NotificationBell";
 import OfflineBanner from "./OfflineBanner";
+import QrScanner from "./QrScanner";
 
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -41,6 +42,7 @@ export default function Layout() {
   const showAdmin = hasRole("admin");
   const [passOpen, setPassOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   // Al navegar (móvil) el drawer se cierra solo
   const closeOnNav = () => setMobileOpen(false);
   const { data: pub } = useQuery({
@@ -63,7 +65,12 @@ export default function Layout() {
           )}
           <p className="truncate font-bold leading-tight">Biomed CMMS</p>
         </div>
-        <NotificationBell />
+        <div className="flex items-center gap-2">
+          <button onClick={() => setScanOpen(true)} aria-label="Escanear QR de equipo" className="rounded-lg p-1.5 hover:bg-slate-800">
+            <ScanLine size={20} />
+          </button>
+          <NotificationBell />
+        </div>
       </header>
 
       {/* Overlay del drawer en móvil */}
@@ -155,13 +162,21 @@ export default function Layout() {
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
         </div>
-        <div className="fixed right-6 top-6 z-30 hidden lg:block">
+        <div className="fixed right-6 top-6 z-30 hidden lg:flex lg:items-center lg:gap-2">
+          <button
+            onClick={() => setScanOpen(true)}
+            title="Escanear QR de equipo"
+            className="grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+          >
+            <ScanLine size={18} />
+          </button>
           <NotificationBell />
         </div>
       </main>
       <Modal open={passOpen} onClose={() => setPassOpen(false)} title="Cambiar mi contraseña">
         <ChangePassword onDone={() => setPassOpen(false)} />
       </Modal>
+      <QrScanner open={scanOpen} onClose={() => setScanOpen(false)} />
     </div>
   );
 }

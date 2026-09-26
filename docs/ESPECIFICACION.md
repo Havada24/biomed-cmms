@@ -98,7 +98,7 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 | Validación | Zod en `packages/shared` (contratos compartidos FE/API) |
 | Testing/CI | Vitest (API, BD aislada por worker) + GitHub Actions (jobs API y Web) |
 | PWA | vite-plugin-pwa + Workbox (precache del shell, NetworkFirst para lecturas `/api`) |
-| Extras | QR (react-qr-code), Nodemailer (SMTP), rate-limit, helmet + CSP |
+| Extras | QR (react-qr-code + lector jsQR con cámara), Nodemailer (SMTP), rate-limit, helmet + CSP |
 
 ## 5. Roadmap (estado 2026-09)
 
@@ -118,6 +118,7 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 5. ✅ Paginación server-side (equipos, repuestos) y client-side (contratos, calibración)
 6. ✅ Responsive móvil/tablet (drawer de navegación, tablas con scroll horizontal)
 7. ✅ Rendimiento: code-splitting por rutas (`lazy()` + `Suspense`); la carga inicial pasa de 739 kB a ~102 kB (28.9 kB gzip) y jsPDF queda aislado en su propio chunk bajo demanda
+8. ✅ Escaneo QR por cámara en la app: botón "Escanear" (móvil y escritorio) abre un lector con la cámara trasera (jsQR) y alternativa de subir foto del QR; identifica el equipo y abre su ficha. CSP y Permissions-Policy de producción ajustados para permitir la cámara
 
 ### v0.2 ✅ (completado)
 - ✅ Informes de auditoría PDF descargables (jsPDF + impresión)
