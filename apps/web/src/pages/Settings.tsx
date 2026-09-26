@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ClipboardCopy, Database, ImagePlus, KeyRound, Link2, Mail, Paperclip, Play, Plus, Power, Save, Send, Trash2, Webhook, XCircle } from "lucide-react";
-import type { Center, CenterSettings, Notification, PublicSettings, ShareLink, SmtpSettings } from "@biomed/shared";
+import { Building2, ClipboardCopy, Database, Factory, ImagePlus, KeyRound, Link2, Mail, Paperclip, Play, Plus, Power, Save, Send, Trash2, Webhook, XCircle } from "lucide-react";
+import type { Center, CenterSettings, Notification, Paged, PublicSettings, ShareLink, SmtpSettings, Supplier } from "@biomed/shared";
 import { defaultCenterSettings, defaultSmtpSettings } from "@biomed/shared";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, getCenterId, setCenterId } from "../api";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
@@ -289,6 +289,10 @@ export default function Settings() {
       </div>
 
       <div className="mt-6">
+        <SuppliersCard />
+      </div>
+
+      <div className="mt-6">
         <IntegrationsCard />
       </div>
 
@@ -424,6 +428,161 @@ function CenterForm({ center, onDone }: { center?: Center; onDone: () => void })
       <div className="flex justify-end gap-2">
         <Button type="submit" disabled={save.isPending || name.trim().length < 2 || code.trim().length < 2}>
           {save.isPending ? "Guardando…" : center ? "Guardar cambios" : "Crear centro"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Maestro de proveedores (ERP): reutilizables en contratos y órdenes de compra. */
+function SuppliersCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [edit, setEdit] = useState<Supplier | null>(null);
+
+  const { data: page } = useQuery({
+    queryKey: ["suppliers", "settings"],
+    queryFn: () => apiGet<Paged<Supplier>>("/api/suppliers?page=1&pageSize=100"),
+  });
+
+  const inval = () => qc.invalidateQueries({ queryKey: ["suppliers"] });
+
+  const toggleActive = useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) => apiPatch<Supplier>(`/api/suppliers/${id}`, { active }),
+    onSuccess: () => { inval(); toast.success("Proveedor actualizado"); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const deactivate = useMutation({
+    mutationFn: (id: number) => apiDelete(`/api/suppliers/${id}`),
+    onSuccess: () => { inval(); toast.success("Proveedor dado de baja"); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  const rows = page?.items ?? [];
+
+  return (
+    <Card title="Proveedores (ERP)" actions={<Factory size={15} className="text-slate-300" />}>
+      <p className="mb-3 text-xs text-slate-500">
+        Maestro de proveedores por centro: dan de alta los contratos (Contratos &amp; garantías) y las órdenes de compra de repuestos
+        (Repuestos → Pedidos). El CIF es único. Solo el admin puede modificarlos.
+      </p>
+      <div className="mb-4">
+        <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo proveedor</Button>
+      </div>
+
+      {rows.length === 0 ? (
+        <EmptyState message="Sin proveedores. Crea el primero para usarlo en contratos y pedidos de compra." />
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((s) => (
+            <li key={s.id} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-slate-700">
+                    {s.name}
+                    {!s.active && <span className="ml-2"><Badge status="averiado">inactivo</Badge></span>}
+                  </p>
+                  <p className="truncate text-xs text-slate-400">
+                    <span className="font-mono">{s.cif}</span>
+                    {s.contactName && ` · ${s.contactName}`}
+                    {s.email && ` · ${s.email}`}
+                    {s.phone && ` · ${s.phone}`}
+                  </p>
+                  {s.address && <p className="truncate text-[11px] text-slate-400">{s.address}</p>}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button title="Editar" onClick={() => setEdit(s)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600">
+                    <Save size={13} />
+                  </button>
+                  <button
+                    title={s.active ? "Dar de baja" : "Reactivar"}
+                    onClick={() => (s.active ? deactivate.mutate(s.id) : toggleActive.mutate({ id: s.id, active: true }))}
+                    className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Power size={13} />
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo proveedor">
+        <SupplierForm onDone={() => { setCreateOpen(false); inval(); toast.success("Proveedor creado"); }} />
+      </Modal>
+      <Modal open={edit != null} onClose={() => setEdit(null)} title={`Editar proveedor: ${edit?.name ?? ""}`}>
+        {edit && (
+          <SupplierForm
+            supplier={edit}
+            onDone={() => { setEdit(null); inval(); toast.success("Proveedor actualizado"); }}
+          />
+        )}
+      </Modal>
+    </Card>
+  );
+}
+
+function SupplierForm({ supplier, onDone }: { supplier?: Supplier; onDone: () => void }) {
+  const [name, setName] = useState(supplier?.name ?? "");
+  const [cif, setCif] = useState(supplier?.cif ?? "");
+  const [contactName, setContactName] = useState(supplier?.contactName ?? "");
+  const [email, setEmail] = useState(supplier?.email ?? "");
+  const [phone, setPhone] = useState(supplier?.phone ?? "");
+  const [address, setAddress] = useState(supplier?.address ?? "");
+  const [notes, setNotes] = useState(supplier?.notes ?? "");
+  const [err, setErr] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () =>
+      supplier
+        ? apiPatch<Supplier>(`/api/suppliers/${supplier.id}`, {
+            name: name.trim(), cif: cif.trim().toUpperCase(), contactName: contactName.trim() || null,
+            email: email.trim() || null, phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null,
+          })
+        : apiPost<Supplier>("/api/suppliers", {
+            name: name.trim(), cif: cif.trim().toUpperCase(), contactName: contactName.trim() || null,
+            email: email.trim() || null, phone: phone.trim() || null, address: address.trim() || null, notes: notes.trim() || null,
+          }),
+    onSuccess: onDone,
+    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+  });
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (name.trim().length >= 2 && cif.trim().length >= 3) save.mutate(); }}
+      className="space-y-4"
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Razón social" required>
+          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Hospitalarios del Sur S.L." />
+        </Field>
+        <Field label="CIF/NIF" required>
+          <input className={inputCls} value={cif} onChange={(e) => setCif(e.target.value)} placeholder="B12345678" />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Persona de contacto">
+          <input className={inputCls} value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Nombre y apellidos" />
+        </Field>
+        <Field label="Email">
+          <input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="comercial@proveedor.com" />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Teléfono">
+          <input className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="912 345 678" />
+        </Field>
+        <Field label="Dirección">
+          <input className={inputCls} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="C/ Sanidad 10, Madrid" />
+        </Field>
+      </div>
+      <Field label="Notas / condiciones">
+        <textarea className={inputCls} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Plazos de entrega, formas de pago…" />
+      </Field>
+      {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="submit" disabled={save.isPending || name.trim().length < 2 || cif.trim().length < 3}>
+          {save.isPending ? "Guardando…" : supplier ? "Guardar cambios" : "Crear proveedor"}
         </Button>
       </div>
     </form>
@@ -589,6 +748,7 @@ const WEBHOOK_EVENT_LABELS: Record<string, string> = {
   "aviso.created": "Aviso creado",
   "parts.low_stock": "Stock bajo mínimo",
   "nc.created": "No conformidad creada",
+  "po.received": "Pedido de compra recibido",
 };
 
 /** Integraciones: API pública (claves de acceso) y webhooks de salida. */

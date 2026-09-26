@@ -208,5 +208,11 @@ verificación de integridad, **PWA instalable con modo offline** (app shell + le
 **escaneo QR con cámara**, y **API pública v1 + webhooks firmados** para integración
 con sistemas externos (BIE/HIS/BI).
 
-Pendiente del roadmap: **v0.3** → multi-centro y ERP.
+**v0.3 en curso**:
+- ✅ **Multi-centro / multi-tenant** (tanda 5): aislamiento por centro en todas las rutas,
+  superadmin global con selector de centro y cabecera `X-Centro`.
+- 🚧 **Integración ERP** (tanda 6): maestro de proveedores, órdenes de compra numeradas por
+  centro con recepción parcial y webhook `po.received`, y exportación contable en CSV/JSON
+  por la API pública (equipos, OTs completadas y consumos de repuestos).
+
 Detalle con estado por módulo en `docs/ESPECIFICACION.md`.

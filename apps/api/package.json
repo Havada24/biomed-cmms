@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "db:push": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
+    "db:bootstrap": "tsx src/db/bootstrap.ts",
     "db:backup": "tsx src/db/backup.ts",
     "db:restore": "tsx src/db/restore.ts",
     "test": "vitest run"

@@ -419,6 +419,95 @@ DROP TABLE app_settings_old;
       }
     },
   },
+  {
+    version: "0005",
+    name: "proveedores_erp",
+    up: () => {
+      // ── Maestro de proveedores (ERP) ────────────────────────────────
+      // Proveedores por centro, reutilizables en contratos y órdenes de
+      // compra. El CIF es único (identificador legal global).
+      sqlite.exec(`
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  cif TEXT NOT NULL UNIQUE,
+  contact_name TEXT,
+  email TEXT,
+  phone TEXT,
+  address TEXT,
+  notes TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  center_id INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);`);
+      console.log("   + tabla suppliers (maestro de proveedores)");
+
+      // ── OCs ampliadas: número de OC por centro, proveedor y recepción ──
+      addColumnIfMissing("contracts", "supplier_id", "supplier_id INTEGER");
+      // SQLite no permite quitar un CHECK con ALTER: se reconstruye la tabla
+      // purchase_orders ampliada (lógica + columnas ERP: po_number, supplier_id,
+      // received_qty, cost_center, expected_date, center_id).
+      const poDdl = (sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='purchase_orders'").get() as { sql: string } | undefined)?.sql ?? "";
+      if (!poDdl.includes("recibido_parcial")) {
+        sqlite.exec(`
+ALTER TABLE purchase_orders RENAME TO purchase_orders_old;
+CREATE TABLE purchase_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  part_id INTEGER NOT NULL REFERENCES parts(id),
+  po_number TEXT NOT NULL DEFAULT '',
+  supplier_id INTEGER,
+  qty INTEGER NOT NULL,
+  received_qty INTEGER NOT NULL DEFAULT 0,
+  unit_price REAL,
+  state TEXT NOT NULL DEFAULT 'pedido' CHECK (state IN ('pedido','recibido_parcial','recibido','cancelado')),
+  cost_center TEXT,
+  expected_date TEXT,
+  requested_by TEXT NOT NULL,
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  received_at TEXT,
+  center_id INTEGER NOT NULL DEFAULT 1
+);
+INSERT INTO purchase_orders (id, part_id, qty, unit_price, state, requested_by, notes, created_at, received_at)
+  SELECT id, part_id, qty, unit_price, state, requested_by, notes, created_at, received_at FROM purchase_orders_old;
+DROP TABLE purchase_orders_old;
+`);
+        console.log("   + purchase_orders reconstruida (recepción parcial + columnas ERP)");
+      }
+
+      // Los pedidos existentes arrastran el centro de su repuesto.
+      sqlite.exec(`
+UPDATE purchase_orders
+SET center_id = (SELECT center_id FROM parts WHERE parts.id = purchase_orders.part_id)
+WHERE center_id = 1;`);
+      // Serie OC-<año>-<NNN> secuencial por centro para los pedidos previos.
+      const year = new Date().getFullYear();
+      const poRows = sqlite.prepare("SELECT id, center_id FROM purchase_orders ORDER BY center_id, id").all() as Array<{ id: number; center_id: number }>;
+      const seq = new Map<number, number>();
+      for (const r of poRows) {
+        const n = (seq.get(r.center_id) ?? 0) + 1;
+        seq.set(r.center_id, n);
+        sqlite
+          .prepare("UPDATE purchase_orders SET po_number = ? WHERE id = ?")
+          .run(`OC-${year}-${String(n).padStart(3, "0")}`, r.id);
+      }
+      sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_purchase_orders_po_center ON purchase_orders (center_id, po_number);");
+      console.log(`   + purchase_orders con po_number/supplier_id/received_qty/center_id (${poRows.length} OC con numeración)`);
+
+      // ── Bootstrap del superadmin ────────────────────────────────────
+      // Si existe exactamente un usuario admin activo y nadie es superadmin,
+      // ese admin pasa a ser el administrador global (evita el paso manual de
+      // promoverlo tras pasar a multi-centro).
+      const activeAdmins = sqlite
+        .prepare("SELECT id, name FROM users WHERE role = 'admin' AND active = 1")
+        .all() as Array<{ id: number; name: string }>;
+      const anySuper = sqlite.prepare("SELECT id FROM users WHERE superadmin = 1").get();
+      if (activeAdmins.length === 1 && !anySuper) {
+        sqlite.prepare("UPDATE users SET superadmin = 1 WHERE id = ?").run(activeAdmins[0].id);
+        console.log(`   + ${activeAdmins[0].name} promovido a superadministrador global (único admin)`);
+      }
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, FileSignature, Pencil, Plus, Trash2 } from "lucide-react";
-import type { Contract, Equipment } from "@biomed/shared";
+import type { Contract, Equipment, Paged, Supplier } from "@biomed/shared";
 import { CONTRACT_TYPES } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
@@ -181,8 +181,13 @@ function ContractForm({ defaultValues, onDone }: { defaultValues: Contract | nul
   const qc = useQueryClient();
   const toast = useToast();
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
+  const { data: suppliers } = useQuery({
+    queryKey: ["suppliers", "contracts"],
+    queryFn: () => apiGet<Paged<Supplier>>("/api/suppliers?page=1&pageSize=200"),
+  });
   const [f, setF] = useState({
     supplier: defaultValues?.supplier ?? "",
+    supplierId: defaultValues?.supplierId ?? 0,
     type: defaultValues?.type ?? "mantenimiento",
     equipmentId: defaultValues?.equipmentId ?? 0,
     description: defaultValues?.description ?? "",
@@ -196,6 +201,7 @@ function ContractForm({ defaultValues, onDone }: { defaultValues: Contract | nul
     mutationFn: () => {
       const body = {
         supplier: f.supplier,
+        supplierId: f.supplierId || null,
         type: f.type as Contract["type"],
         equipmentId: f.equipmentId || null,
         description: f.description || null,
@@ -212,6 +218,23 @@ function ContractForm({ defaultValues, onDone }: { defaultValues: Contract | nul
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="grid grid-cols-2 gap-4">
       <Field label="Proveedor / empresa" required><input className={inputCls} value={f.supplier} onChange={(e) => setF({ ...f, supplier: e.target.value })} /></Field>
+      <Field label="Proveedor del maestro (ERP)">
+        <select
+          className={inputCls}
+          value={f.supplierId}
+          onChange={(e) => {
+            const id = Number(e.target.value);
+            const s = suppliers?.items.find((x) => x.id === id);
+            setF({ ...f, supplierId: id, supplier: s ? s.name : f.supplier });
+          }}
+        >
+          <option value={0}>— Sin enlazar —</option>
+          {suppliers?.items.filter((s) => s.active).map((s) => (
+            <option key={s.id} value={s.id}>{s.name} · {s.cif}</option>
+          ))}
+        </select>
+        <p className="mt-1 text-[11px] text-slate-400">Al elegirlo se rellena el nombre de arriba y se guarda la referencia del proveedor.</p>
+      </Field>
       <Field label="Tipo">
         <select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as Contract["type"] })}>
           {CONTRACT_TYPES.map((tp) => <option key={tp} value={tp}>{tp}</option>)}

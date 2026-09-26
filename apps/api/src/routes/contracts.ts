@@ -2,16 +2,26 @@ import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
-import { contracts, equipment } from "../db/schema.ts";
+import { contracts, equipment, suppliers } from "../db/schema.ts";
 import { contractInputSchema } from "@biomed/shared";
 import { requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
+
+/** Valida (si viene) que el proveedor exista y sea del centro efectivo. */
+function validateSupplierId(supplierId: number | null | undefined, centerId: number | null): number | null {
+  if (supplierId == null) return null;
+  const s = db.select({ id: suppliers.id, centerId: suppliers.centerId }).from(suppliers).where(eq(suppliers.id, supplierId)).get();
+  if (!s || (centerId != null && s.centerId !== centerId)) return -1;
+  return s.id;
+}
 
 export async function contractRoutes(app: FastifyInstance) {
   app.get("/api/contracts", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
     const rows = db.select({
       id: contracts.id,
       supplier: contracts.supplier,
+      supplierId: contracts.supplierId,
+      supplierName: suppliers.name,
       type: contracts.type,
       equipmentId: contracts.equipmentId,
       equipmentName: equipment.name,
@@ -21,7 +31,7 @@ export async function contractRoutes(app: FastifyInstance) {
       annualCost: contracts.annualCost,
       notes: contracts.notes,
       createdAt: contracts.createdAt,
-    }).from(contracts).leftJoin(equipment, eq(contracts.equipmentId, equipment.id)).where(scopeByCenter(contracts.centerId, req)).all();
+    }).from(contracts).leftJoin(equipment, eq(contracts.equipmentId, equipment.id)).leftJoin(suppliers, eq(contracts.supplierId, suppliers.id)).where(scopeByCenter(contracts.centerId, req)).all();
 
     return rows.map((r) => {
       const end = r.endDate ? new Date(r.endDate).getTime() : null;
@@ -40,6 +50,9 @@ export async function contractRoutes(app: FastifyInstance) {
       if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
       if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
     }
+    if (validateSupplierId(body.data.supplierId, req.centerId ?? null) === -1) {
+      return reply.code(400).send({ error: "El proveedor no pertenece a este centro" });
+    }
     const row = db.insert(contracts).values({ ...body.data, centerId: req.centerId!, createdAt: now() }).returning().get();
     audit(req.authUser!.name, "contrato_creado", "contract", row.id, { supplier: row.supplier, type: row.type });
     return reply.code(201).send(row);
@@ -56,6 +69,9 @@ export async function contractRoutes(app: FastifyInstance) {
       const eqRow = db.select({ centerId: equipment.centerId }).from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
       if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
       if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
+    }
+    if (validateSupplierId(body.data.supplierId, req.centerId ?? null) === -1) {
+      return reply.code(400).send({ error: "El proveedor no pertenece a este centro" });
     }
     const row = db.update(contracts).set(body.data).where(eq(contracts.id, id)).returning().get();
     audit(req.authUser!.name, "contrato_editado", "contract", id, { supplier: row.supplier });

@@ -342,6 +342,7 @@ export const partUsages = sqliteTable("part_usages", {
 export const contracts = sqliteTable("contracts", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   supplier: text("supplier").notNull(),
+  supplierId: integer("supplier_id").references(() => suppliers.id),
   type: text("type", { enum: ["mantenimiento", "garantia", "servicio"] }).notNull(),
   equipmentId: integer("equipment_id"),
   description: text("description"),
@@ -349,6 +350,24 @@ export const contracts = sqliteTable("contracts", {
   endDate: text("end_date"),
   annualCost: real("annual_cost"),
   notes: text("notes"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
+  createdAt: text("created_at").notNull(),
+});
+
+/** Maestro de proveedores (ERP): reutilizables en contratos y órdenes de compra. */
+export const suppliers = sqliteTable("suppliers", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  cif: text("cif").notNull().unique(),
+  contactName: text("contact_name"),
+  email: text("email"),
+  phone: text("phone"),
+  address: text("address"),
+  notes: text("notes"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
   centerId: integer("center_id")
     .notNull()
     .default(1)
@@ -372,13 +391,24 @@ export const purchaseOrders = sqliteTable("purchase_orders", {
   partId: integer("part_id")
     .notNull()
     .references(() => parts.id),
+  poNumber: text("po_number").notNull(),
+  supplierId: integer("supplier_id").references(() => suppliers.id),
   qty: integer("qty").notNull(),
+  receivedQty: integer("received_qty").notNull().default(0),
   unitPrice: real("unit_price"),
-  state: text("state", { enum: ["pedido", "recibido", "cancelado"] }).notNull().default("pedido"),
+  state: text("state", { enum: ["pedido", "recibido_parcial", "recibido", "cancelado"] })
+    .notNull()
+    .default("pedido"),
+  costCenter: text("cost_center"),
+  expectedDate: text("expected_date"),
   requestedBy: text("requested_by").notNull(),
   notes: text("notes"),
   createdAt: text("created_at").notNull(),
   receivedAt: text("received_at"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
 });
 
 export const shareLinks = sqliteTable("share_links", {

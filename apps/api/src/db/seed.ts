@@ -18,6 +18,7 @@ import {
   parts,
   partUsages,
   contracts,
+  suppliers,
   purchaseOrders,
   shareLinks,
   auditLog,
@@ -312,10 +313,19 @@ async function seed() {
   ]).run();
   console.log("📄 3 contratos sembrados");
 
+  // ── Proveedores (ERP) ───────────────────────────────────────────
+  db.insert(suppliers).values([
+    { name: "Philips Health Service", cif: "B82047123", contactName: "Marta Iglesias", email: "servicio@philips.es", phone: "913 480 200", address: "C/ María de Portugal 1, Madrid", notes: "Contrato marco de mantenimiento", centerId: 1, createdAt: t },
+    { name: "Zoll Medical España", cif: "B85440987", contactName: "Javier Ruiz", email: "comercial@zoll.es", phone: "914 025 100", address: "Parque Empresarial Las Mercedes, Madrid", notes: "Repuestos y garantías desfibriladores", centerId: 1, createdAt: t },
+    { name: "Cromasa Gases Medicinales", cif: "A28215634", contactName: "Carmen Ortiz", email: "ventas@cromasa.es", phone: "916 588 340", address: "C/ Verano 10, Alcalá de Henares", notes: null, centerId: 1, createdAt: t },
+  ]).run();
+  console.log("🏭 3 proveedores sembrados");
+
   // ── Pedidos de compra de repuestos ───────────────────────────────
+  const poYear = new Date(t).getFullYear();
   db.insert(purchaseOrders).values([
-    { partId: partRows[4].id, qty: 2, unitPrice: 340, state: "pedido", requestedBy: "Ana Admin", notes: "Reposición electroválvula (stock 0)", createdAt: addDays(t, 3), receivedAt: null },
-    { partId: partRows[1].id, qty: 10, unitPrice: 18, state: "recibido", requestedBy: "Luis Técnico", notes: "Electrodos pediátricos", createdAt: addDays(t, 12), receivedAt: addDays(t, 10) },
+    { partId: partRows[4].id, poNumber: `OC-${poYear}-001`, qty: 2, unitPrice: 340, state: "pedido", requestedBy: "Ana Admin", notes: "Reposición electroválvula (stock 0)", createdAt: addDays(t, 3), receivedAt: null },
+    { partId: partRows[1].id, poNumber: `OC-${poYear}-002`, qty: 10, unitPrice: 18, state: "recibido", receivedQty: 10, requestedBy: "Luis Técnico", notes: "Electrodos pediátricos", createdAt: addDays(t, 12), receivedAt: addDays(t, 10) },
   ]).run();
   console.log("🛒 2 pedidos de compra sembrados");
 

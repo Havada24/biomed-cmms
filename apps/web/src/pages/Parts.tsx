@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Minus, PackagePlus, Pencil, Plus, ShoppingCart, Trash2, Truck, XCircle } from "lucide-react";
-import type { Equipment, Part, PartUsage, PurchaseOrder, WorkOrder, Paged } from "@biomed/shared";
+import type { Equipment, Part, PartUsage, PurchaseOrder, Supplier, WorkOrder, Paged } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
@@ -345,6 +345,7 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [createOpen, setCreateOpen] = useState(false);
+  const [receiveQty, setReceiveQty] = useState<Record<number, string>>({});
   const { data: pos } = useQuery({
     queryKey: ["purchase-orders"],
     queryFn: () => apiGet<Paged<PurchaseOrder>>("/api/purchase-orders?page=1&pageSize=50"),
@@ -357,8 +358,8 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
   };
 
   const receive = useMutation({
-    mutationFn: (id: number) => apiPost(`/api/purchase-orders/${id}/receive`),
-    onSuccess: () => { inval(); toast.success("Pedido recibido: el stock se ha actualizado"); },
+    mutationFn: ({ id, qty }: { id: number; qty?: number }) => apiPost(`/api/purchase-orders/${id}/receive`, qty != null ? { qty } : {}),
+    onSuccess: () => { inval(); toast.success("Recepcionado: el stock se ha actualizado"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Error al recibir el pedido"),
   });
   const cancel = useMutation({
@@ -369,9 +370,16 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
 
   const items = pos?.items ?? [];
 
+  const doReceive = (po: PurchaseOrder) => {
+    const raw = Math.floor(Number(receiveQty[po.id]));
+    const pending = po.qty - po.receivedQty;
+    // Sin cantidad escrita (o ≥ pendiente) → recepción total; si no, parcial.
+    receive.mutate({ id: po.id, qty: raw > 0 && raw < pending ? raw : undefined });
+  };
+
   return (
     <Card
-      title={`Pedidos de compra (${items.filter((p) => p.state === "pedido").length} pendientes)`}
+      title={`Pedidos de compra (${items.filter((p) => p.state === "pedido" || p.state === "recibido_parcial").length} pendientes)`}
       actions={<ShoppingCart size={15} className="text-slate-300" />}
     >
       <p className="mb-3 text-xs text-slate-500">
@@ -392,9 +400,10 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
               <tr>
                 <th className="px-3 py-2">Pedido</th>
                 <th className="px-3 py-2">Repuesto</th>
+                <th className="px-3 py-2">Proveedor</th>
                 <th className="px-3 py-2">Cant.</th>
+                <th className="px-3 py-2">C. coste</th>
                 <th className="px-3 py-2">Precio ud.</th>
-                <th className="px-3 py-2">Importe</th>
                 <th className="px-3 py-2">Estado</th>
                 <th className="px-3 py-2">Solicitado</th>
                 <th className="px-3 py-2">Fecha</th>
@@ -404,27 +413,35 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
             <tbody className="divide-y divide-slate-100">
               {items.map((po) => (
                 <tr key={po.id} className="hover:bg-slate-50">
-                  <td className="px-3 py-2 font-mono text-xs text-slate-500">PO-{String(po.id).padStart(4, "0")}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-slate-500">{po.poNumber}</td>
                   <td className="px-3 py-2 font-medium text-slate-700">{po.partName}</td>
-                  <td className="px-3 py-2 text-slate-600">{po.qty}</td>
+                  <td className="px-3 py-2 text-slate-600">{po.supplierName ?? "—"}</td>
+                  <td className="px-3 py-2 text-slate-600">{po.receivedQty > 0 ? `${po.receivedQty}/${po.qty}` : po.qty}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">{po.costCenter ?? "—"}</td>
                   <td className="px-3 py-2 text-slate-600">{po.unitPrice != null ? fmtMoney(po.unitPrice) : "—"}</td>
-                  <td className="px-3 py-2 font-semibold text-slate-800">{po.unitPrice != null ? fmtMoney(po.qty * po.unitPrice) : "—"}</td>
                   <td className="px-3 py-2">
-                    <Badge status={po.state === "recibido" ? "operativo" : po.state === "pedido" ? "proximo" : "averiado"}>
-                      {po.state === "pedido" ? "Pendiente" : po.state === "recibido" ? "Recibido" : "Cancelado"}
+                    <Badge status={po.state === "recibido" ? "operativo" : po.state === "pedido" ? "proximo" : po.state === "recibido_parcial" ? "proximo" : "averiado"}>
+                      {po.state === "pedido" ? "Pendiente" : po.state === "recibido" ? "Recibido" : po.state === "recibido_parcial" ? "Parcial" : "Cancelado"}
                     </Badge>
                   </td>
                   <td className="px-3 py-2 text-slate-600">{po.requestedBy}</td>
                   <td className="px-3 py-2 text-slate-500">{fmtDate(po.createdAt)}</td>
                   {canEdit && (
                     <td className="px-3 py-2">
-                      <div className="flex justify-end gap-1">
-                        {po.state === "pedido" && (
+                      <div className="flex items-center justify-end gap-1">
+                        {(po.state === "pedido" || po.state === "recibido_parcial") && (
                           <>
-                            <button title="Recibir pedido (sube stock)" onClick={() => receive.mutate(po.id)} className="rounded-lg border border-emerald-300 p-1.5 text-emerald-600 hover:bg-emerald-50">
+                            <input
+                              value={receiveQty[po.id] ?? ""}
+                              onChange={(e) => setReceiveQty((m) => ({ ...m, [po.id]: e.target.value }))}
+                              placeholder={po.receivedQty > 0 ? `Quedan ${po.qty - po.receivedQty}` : "Cant."}
+                              className="w-14 rounded-lg border border-slate-200 px-2 py-1 text-center text-xs"
+                              title="Cantidad a recibir (vacío = total)"
+                            />
+                            <button title="Recepcionar (sube stock)" onClick={() => doReceive(po)} className="rounded-lg border border-emerald-300 p-1.5 text-emerald-600 hover:bg-emerald-50">
                               <Truck size={13} />
                             </button>
-                            <button title="Cancelar pedido" onClick={() => confirm(`¿Cancelar el pedido PO-${String(po.id).padStart(4, "0")}?`) && cancel.mutate(po.id)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600">
+                            <button title="Cancelar pedido" onClick={() => confirm(`¿Cancelar el pedido ${po.poNumber}?`) && cancel.mutate(po.id)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600">
                               <XCircle size={13} />
                             </button>
                           </>
@@ -453,9 +470,16 @@ function PurchaseOrderForm({ onDone }: { onDone: () => void }) {
     queryKey: ["parts"],
     queryFn: () => apiGet<PartWithLow[]>("/api/parts"),
   });
+  const { data: suppliers } = useQuery({
+    queryKey: ["suppliers"],
+    queryFn: () => apiGet<Paged<Supplier>>("/api/suppliers?page=1&pageSize=200"),
+  });
   const [partId, setPartId] = useState(0);
   const [qty, setQty] = useState("1");
   const [unitPrice, setUnitPrice] = useState("");
+  const [supplierId, setSupplierId] = useState(0);
+  const [costCenter, setCostCenter] = useState("");
+  const [expectedDate, setExpectedDate] = useState("");
   const [notes, setNotes] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const part = parts?.find((p) => p.id === partId);
@@ -466,6 +490,9 @@ function PurchaseOrderForm({ onDone }: { onDone: () => void }) {
         partId,
         qty: Math.max(1, Math.floor(Number(qty) || 1)),
         unitPrice: unitPrice === "" ? null : Number(unitPrice),
+        supplierId: supplierId || null,
+        costCenter: costCenter || null,
+        expectedDate: expectedDate || null,
         notes: notes || null,
       }),
     onSuccess: () => {
@@ -501,8 +528,24 @@ function PurchaseOrderForm({ onDone }: { onDone: () => void }) {
           <input type="number" step="0.01" min={0} className={inputCls} value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder={part?.unitCost != null ? String(part.unitCost) : "0.00"} />
         </Field>
       </div>
+      <Field label="Proveedor (ERP)">
+        <select className={inputCls} value={supplierId} onChange={(e) => setSupplierId(Number(e.target.value))}>
+          <option value={0}>— Sin proveedor —</option>
+          {suppliers?.items.filter((s) => s.active).map((s) => (
+            <option key={s.id} value={s.id}>{s.name} · {s.cif}</option>
+          ))}
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Centro de coste / servicio presupuestario">
+          <input className={inputCls} value={costCenter} onChange={(e) => setCostCenter(e.target.value)} placeholder="Ej. Cardiología" />
+        </Field>
+        <Field label="Fecha prevista de entrega">
+          <input type="date" className={inputCls} value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
+        </Field>
+      </div>
       <Field label="Notas">
-        <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Proveedor, plazo, referencia…" />
+        <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Referencia de compra, incoterm, plazos…" />
       </Field>
       {part && part.lowStock && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">

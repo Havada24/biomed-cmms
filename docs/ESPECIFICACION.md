@@ -74,6 +74,17 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 - Uso por OT y reposición por pedido de compra; historial de consumos por repuesto.
 - Paginación y ordenación server-side; alerta de stock bajo mínimo.
 
+### 3.12 Compras y proveedores (ERP) 🚧
+- Maestro de proveedores por centro: razón social, CIF único, contacto, email/teléfono,
+  dirección y baja lógica; reutilizable en contratos y pedidos de compra.
+- Órdenes de compra numeradas `OC-<año>-<NNN>` por centro, con proveedor, centro de coste
+  (servicio presupuestario), fecha prevista y notas.
+- Recepción total o **parcial** (estado `recibido_parcial`): la cantidad recibida sube el
+  stock y queda auditada; la recepción completa emite el webhook `po.received`.
+- Exportación contable por la **API pública** (`/api/public/v1/export/…` en CSV o JSON):
+  fichas de equipo, OTs completadas con coste y consumos de repuestos, aisladas por el
+  centro de la clave (`bcm_…`).
+
 ### 3.9 Contratos y garantías ✅
 - Mantenimiento externo, garantías ampliadas y servicios técnicos.
 - Agenda de vencimientos (0-30 / 30-60 / 60-90 días y vencidos) con aviso.
@@ -136,10 +147,17 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
   `parts.low_stock` y `nc.created`, con contadores y envío de prueba. UI en
   Configuración → Integraciones.
 
-### v0.3 (mercado) ☐ planificado
-- ☐ Multi-centro / multi-tenant (las tablas de integración ya son tenancy-ready: pueden
-  recibir `center_id` sin romper el esquema)
-- ☐ Integración con ERP/historia clínica
+### v0.3 (mercado) 🚧 en curso
+- ✅ **Multi-centro / multi-tenant** (tanda 5): cada centro tiene equipos, OTs, PM, repuestos,
+  contratos, NCs, ajustes y datos propios; usuarios con `center_id` obligatorio; superadmin
+  global (primer admin promovido automáticamente en la migración 0005 / `npm run db:bootstrap`)
+  con selector de centro y cabecera `X-Centro`. Aislamiento verificado por tests
+  (`multicentro.test.ts`, `erp.test.ts`).
+- 🚧 **Integración con ERP** (tanda 6, en curso): maestro de proveedores por centro (CIF único),
+  órdenes de compra numeradas `OC-<año>-<NNN>` por centro con proveedor, centro de coste,
+  fecha prevista y recepción parcial/total (reposición de stock + webhook `po.received`), y
+  exportación contable por la API pública (`/api/public/v1/export/equipment|work-orders|consumptions`
+  en CSV/JSON, aislada por la clave). Contratos pueden enlazar proveedor del maestro.
 - ☐ Modelo SaaS con self-host free
 
 ## 6. Modelo de datos (resumen)

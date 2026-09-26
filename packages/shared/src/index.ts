@@ -554,6 +554,8 @@ export type ContractType = (typeof CONTRACT_TYPES)[number];
 export const contractSchema = z.object({
   id: z.number().int(),
   supplier: z.string(),
+  supplierId: z.number().int().nullable(),
+  supplierName: z.string().nullable(),
   type: z.enum(CONTRACT_TYPES),
   equipmentId: z.number().int().nullable(),
   equipmentName: z.string().nullable(),
@@ -566,12 +568,46 @@ export const contractSchema = z.object({
 });
 export type Contract = z.infer<typeof contractSchema>;
 
-export const contractInputSchema = contractSchema.omit({
-  id: true,
-  equipmentName: true,
-  createdAt: true,
-});
+export const contractInputSchema = contractSchema
+  .omit({
+    id: true,
+    equipmentName: true,
+    supplierName: true,
+    createdAt: true,
+  })
+  .extend({
+    supplierId: z.number().int().positive().nullable().optional(),
+  });
 export type ContractInput = z.infer<typeof contractInputSchema>;
+
+// ── Proveedores (ERP) ────────────────────────────────────────────
+export const supplierSchema = z.object({
+  id: z.number().int(),
+  name: z.string().min(2).max(200),
+  cif: z.string().min(3).max(20),
+  contactName: z.string().max(120).nullable(),
+  email: z.string().max(120).nullable(),
+  phone: z.string().max(40).nullable(),
+  address: z.string().max(300).nullable(),
+  notes: z.string().max(2000).nullable(),
+  active: z.boolean(),
+  createdAt: z.string(),
+});
+export type Supplier = z.infer<typeof supplierSchema>;
+
+export const supplierInputSchema = supplierSchema
+  .omit({ id: true, active: true, createdAt: true })
+  .extend({
+    name: z.string().min(2).max(200),
+    cif: z.string().min(3).max(20).toUpperCase(),
+    contactName: z.string().max(120).nullable().optional(),
+    email: z.string().max(120).nullable().optional(),
+    phone: z.string().max(40).nullable().optional(),
+    address: z.string().max(300).nullable().optional(),
+    notes: z.string().max(2000).nullable().optional(),
+    active: z.boolean().optional(),
+  });
+export type SupplierInput = z.infer<typeof supplierInputSchema>;
 
 // ── Certificados (PDF firmados) ───────────────────────────────────
 export const CERTIFICATE_TYPES = ["verificacion", "calibracion"] as const;
@@ -637,26 +673,36 @@ export const dashboardSchema = z.object({
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;
 // ── Pedidos de compra de repuestos ────────────────────────────────
-export const PURCHASE_ORDER_STATES = ["pedido", "recibido", "cancelado"] as const;
+export const PURCHASE_ORDER_STATES = ["pedido", "recibido_parcial", "recibido", "cancelado"] as const;
 export type PurchaseOrderState = (typeof PURCHASE_ORDER_STATES)[number];
 
 export const purchaseOrderSchema = z.object({
   id: z.number().int(),
+  poNumber: z.string(),
   partId: z.number().int(),
   partName: z.string().nullable(),
+  supplierId: z.number().int().nullable(),
+  supplierName: z.string().nullable(),
   qty: z.number().int().positive(),
+  receivedQty: z.number().int(),
   unitPrice: z.number().nonnegative().nullable(),
   state: z.enum(PURCHASE_ORDER_STATES),
+  costCenter: z.string().nullable(),
+  expectedDate: z.string().nullable(),
   requestedBy: z.string(),
   notes: z.string().nullable(),
   createdAt: z.string(),
   receivedAt: z.string().nullable(),
+  centerId: z.number().int(),
 });
 export type PurchaseOrder = z.infer<typeof purchaseOrderSchema>;
 export const purchaseOrderInputSchema = z.object({
   partId: z.number().int(),
   qty: z.number().int().positive(),
   unitPrice: z.number().nonnegative().nullable().optional(),
+  supplierId: z.number().int().positive().nullable().optional(),
+  costCenter: z.string().max(200).nullable().optional(),
+  expectedDate: z.string().max(20).nullable().optional(),
   notes: z.string().max(1000).nullable().optional(),
 });
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderInputSchema>;

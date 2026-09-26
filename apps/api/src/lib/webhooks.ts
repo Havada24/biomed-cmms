@@ -21,6 +21,7 @@ export const WEBHOOK_EVENTS = [
   "aviso.created",
   "parts.low_stock",
   "nc.created",
+  "po.received",
 ] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
