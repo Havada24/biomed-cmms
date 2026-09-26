@@ -20,8 +20,9 @@ COPY --from=build /app/packages packages
 COPY --from=build /app/apps/api apps/api
 WORKDIR /app/apps/api
 EXPOSE 4000
+# Al arrancar crea/actualiza el esquema (idempotente) y levanta la API.
 # La BD y los adjuntos viven en un volumen (docker-compose: biomed-data → /app/apps/api/data)
-CMD ["npx", "tsx", "src/server.ts"]
+CMD ["sh", "-c", "npm run db:push && npx tsx src/server.ts"]
 
 # ── Etapa 3 · SPA estática (nginx, proxy inverso al API) ────────────────
 FROM nginx:1.27-alpine AS web
