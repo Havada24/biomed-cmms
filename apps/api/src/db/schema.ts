@@ -150,6 +150,10 @@ export const calibrationEvents = sqliteTable("calibration_events", {
   result: text("result", { enum: ["ok", "no_ok"] }).notNull(),
   accredited: integer("accredited", { mode: "boolean" }).notNull().default(false),
   labName: text("lab_name").notNull(),
+  // ISO/IEC 17025: número de acreditación (ENAC), incertidumbre y trazabilidad
+  accreditationNo: text("accreditation_no"),
+  uncertainty: text("uncertainty"),
+  traceability: text("traceability"),
   notes: text("notes"),
   operator: text("operator").notNull(),
 });
@@ -298,4 +302,9 @@ export const nonConformities = sqliteTable("non_conformities", {
   closedAt: text("closed_at"),
   closedBy: text("closed_by"),
   notes: text("notes"),
+  // Verificación de eficacia de la acción correctiva (ISO 9001 §10.2)
+  eficacia: text("eficacia", { enum: ["pendiente", "eficaz", "no_eficaz"] }).notNull().default("pendiente"),
+  eficaciaNota: text("eficacia_nota"),
+  eficaciaBy: text("eficacia_by"),
+  eficaciaAt: text("eficacia_at"),
 });

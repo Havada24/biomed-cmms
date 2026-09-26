@@ -265,6 +265,9 @@ export const calibrationEventSchema = z.object({
   result: z.enum(["ok", "no_ok"]),
   accredited: z.boolean(),
   labName: z.string(),
+  accreditationNo: z.string().nullable(),
+  uncertainty: z.string().nullable(),
+  traceability: z.string().nullable(),
   notes: z.string().nullable(),
   operator: z.string(),
 });
@@ -277,6 +280,10 @@ export const calibrationRegisterSchema = z.object({
   result: z.enum(["ok", "no_ok"]),
   accredited: z.boolean(),
   labName: z.string().min(2),
+  // ISO/IEC 17025: nº de acreditación (ENAC), incertidumbre y trazabilidad
+  accreditationNo: z.string().max(80).optional().nullable(),
+  uncertainty: z.string().max(80).optional().nullable(),
+  traceability: z.string().max(200).optional().nullable(),
   notes: z.string().nullable().optional(),
   operator: z.string().min(2),
 });
@@ -739,6 +746,10 @@ export const ncSchema = z.object({
   closedAt: z.string().nullable(),
   closedBy: z.string().nullable(),
   notes: z.string().nullable(),
+  eficacia: z.enum(["pendiente", "eficaz", "no_eficaz"]).default("pendiente"),
+  eficaciaNota: z.string().nullable(),
+  eficaciaBy: z.string().nullable(),
+  eficaciaAt: z.string().nullable(),
 });
 export type Nc = z.infer<typeof ncSchema>;
 
@@ -756,6 +767,13 @@ export const ncInputSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 export type NcInput = z.infer<typeof ncInputSchema>;
+
+// Cierre formal con verificación de eficacia (ISO 9001 §10.2 c)
+export const ncCloseSchema = z.object({
+  eficacia: z.enum(["eficaz", "no_eficaz"]),
+  nota: z.string().max(500).optional(),
+});
+export type NcClose = z.infer<typeof ncCloseSchema>;
 
 // ── Importación masiva de equipos (CSV) ───────────────────────────
 export const equipmentImportResultSchema = z.object({

@@ -3,12 +3,12 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { nonConformities } from "../db/schema.ts";
-import { NC_SOURCES, NC_STATES, ncInputSchema } from "@biomed/shared";
+import { NC_SOURCES, NC_STATES, ncCloseSchema, ncInputSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 /** Código secuencial por año: NC-2026-001 */
-function nextCode(): string {
+export function nextCode(): string {
   const year = new Date().getFullYear();
   const prefix = `NC-${year}-`;
   const count = db.select({ code: nonConformities.code }).from(nonConformities).all().filter((n) => n.code.startsWith(prefix)).length;
@@ -113,19 +113,36 @@ export async function nonConformityRoutes(app: FastifyInstance) {
     return row;
   });
 
-  // Cierre formal de una NC (ISO 9001 10.2)
+  // Cierre formal de una NC (ISO 9001 10.2): exige verificación de eficacia
   app.post("/api/non-conformities/:id/close", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const existing = db.select().from(nonConformities).where(eq(nonConformities.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "NC no encontrada" });
     if (existing.state === "cerrada") return reply.code(409).send({ error: "La NC ya está cerrada" });
+
+    const body = ncCloseSchema.safeParse(req.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: "Indica si la acción correctiva ha sido eficaz" });
+    if (body.data.eficacia === "no_eficaz") {
+      return reply
+        .code(400)
+        .send({ error: "La acción no se considera eficaz: la NC permanece abierta. Revisa la causa raíz y amplía la acción correctiva." });
+    }
+
     const row = db
       .update(nonConformities)
-      .set({ state: "cerrada", closedAt: now(), closedBy: req.authUser!.name })
+      .set({
+        state: "cerrada",
+        closedAt: now(),
+        closedBy: req.authUser!.name,
+        eficacia: body.data.eficacia,
+        eficaciaNota: body.data.nota ?? null,
+        eficaciaBy: req.authUser!.name,
+        eficaciaAt: now(),
+      })
       .where(eq(nonConformities.id, id))
       .returning()
       .get();
-    audit(req.authUser!.name, "nc_cerrada", "non_conformity", id, { code: row.code });
+    audit(req.authUser!.name, "nc_cerrada", "non_conformity", id, { code: row.code, eficacia: body.data.eficacia });
     return row;
   });
 

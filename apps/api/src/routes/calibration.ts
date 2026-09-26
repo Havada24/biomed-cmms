@@ -79,6 +79,9 @@ export async function calibrationRoutes(app: FastifyInstance) {
         result: body.data.result,
         accredited: body.data.accredited,
         labName: body.data.labName,
+        accreditationNo: body.data.accreditationNo ?? null,
+        uncertainty: body.data.uncertainty ?? null,
+        traceability: body.data.traceability ?? null,
         notes: body.data.notes ?? null,
         operator: body.data.operator,
       })

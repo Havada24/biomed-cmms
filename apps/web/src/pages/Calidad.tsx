@@ -18,6 +18,7 @@ export default function Calidad() {
   const [q, setQ] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [editFor, setEditFor] = useState<Nc | null>(null);
+  const [closing, setClosing] = useState<Nc | null>(null);
 
   const { data: page, isLoading, isError, refetch } = useQuery({
     queryKey: ["nc", state, q],
@@ -32,10 +33,6 @@ export default function Calidad() {
     qc.invalidateQueries({ queryKey: ["nc"] });
     qc.invalidateQueries({ queryKey: ["nc-summary"] });
   };
-  const close = useMutation({
-    mutationFn: (id: number) => apiPost(`/api/non-conformities/${id}/close`),
-    onSuccess: inval,
-  });
 
   const items = page?.items ?? [];
 
@@ -109,14 +106,23 @@ export default function Calidad() {
                 </div>
               )}
               {n.closedBy && n.closedAt && (
-                <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-700">
-                  <CheckCircle2 size={12} /> Cerrada por {n.closedBy} · {fmtDate(n.closedAt)}
-                </p>
+                <div className="mt-2 space-y-1">
+                  <p className="flex items-center gap-1 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 size={12} /> Cerrada por {n.closedBy} · {fmtDate(n.closedAt)}
+                  </p>
+                  {n.eficacia === "eficaz" && (
+                    <p className="text-xs text-slate-600">
+                      ✓ Acción correctiva verificada como eficaz
+                      {n.eficaciaBy ? ` por ${n.eficaciaBy}` : ""}
+                      {n.eficaciaNota ? ` — ${n.eficaciaNota}` : ""}
+                    </p>
+                  )}
+                </div>
               )}
               <div className="mt-3 flex gap-2">
                 <Button variant="secondary" onClick={() => setEditFor(n)}><Pencil size={13} /> Editar</Button>
                 {n.state !== "cerrada" && (
-                  <Button variant="secondary" className="!text-emerald-700" onClick={() => close.mutate(n.id)} disabled={close.isPending}>
+                  <Button variant="secondary" className="!text-emerald-700" onClick={() => setClosing(n)}>
                     <CheckCircle2 size={13} /> Cerrar NC
                   </Button>
                 )}
@@ -132,6 +138,9 @@ export default function Calidad() {
       <Modal open={Boolean(editFor)} onClose={() => setEditFor(null)} title={`Editar ${editFor?.code ?? "NC"}`}>
         {editFor && <NcForm defaultValues={editFor} onDone={() => { setEditFor(null); inval(); }} />}
       </Modal>
+      <Modal open={Boolean(closing)} onClose={() => setClosing(null)} title="Cerrar NC — verificación de eficacia">
+        {closing && <CloseNcForm nc={closing} onDone={() => setClosing(null)} />}
+      </Modal>
     </div>
   );
 }
@@ -142,6 +151,62 @@ function Sum({ k, v, tone }: { k: string; v: number; tone: string }) {
       <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{k}</p>
       <p className={`text-2xl font-bold ${tone}`}>{v}</p>
     </div>
+  );
+}
+
+function CloseNcForm({ nc, onDone }: { nc: Nc; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [eficacia, setEficacia] = useState<"eficaz" | "no_eficaz">("eficaz");
+  const [nota, setNota] = useState("");
+  const mut = useMutation({
+    mutationFn: () =>
+      apiPost(`/api/non-conformities/${nc.id}/close`, {
+        eficacia,
+        nota: nota.trim() === "" ? undefined : nota.trim(),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nc"] });
+      qc.invalidateQueries({ queryKey: ["nc-summary"] });
+      onDone();
+    },
+  });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="space-y-4">
+      <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        {nc.code} · {nc.title}
+      </p>
+      <div>
+        <p className="mb-2 text-sm font-medium text-slate-700">
+          ¿La acción correctiva ha sido eficaz? (ISO 9001 §10.2 c)
+        </p>
+        <div className="space-y-2">
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50">
+            <input type="radio" name="eficacia" checked={eficacia === "eficaz"} onChange={() => setEficacia("eficaz")} className="accent-emerald-600" />
+            Eficaz — la NC puede cerrarse
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 has-[:checked]:border-rose-400 has-[:checked]:bg-rose-50">
+            <input type="radio" name="eficacia" checked={eficacia === "no_eficaz"} onChange={() => setEficacia("no_eficaz")} className="accent-rose-600" />
+            No eficaz — la NC permanece abierta hasta revisar la causa raíz
+          </label>
+        </div>
+      </div>
+      <Field label="Nota de verificación (opcional)">
+        <textarea
+          className={inputCls}
+          rows={3}
+          value={nota}
+          onChange={(e) => setNota(e.target.value)}
+          placeholder="Evidencia: reensayo del equipo, inspección posterior, resultado de la acción…"
+        />
+      </Field>
+      {mut.isError && <p className="text-xs font-medium text-rose-600">{mut.error.message}</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" type="button" onClick={onDone}>Cancelar</Button>
+        <Button type="submit" disabled={mut.isPending}>
+          <CheckCircle2 size={14} /> {mut.isPending ? "Cerrando…" : "Confirmar cierre"}
+        </Button>
+      </div>
+    </form>
   );
 }
 

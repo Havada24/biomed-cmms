@@ -151,7 +151,14 @@ export default function Calibration() {
                   <td className="px-3 py-2 font-mono text-xs">{e.certificateNo}</td>
                   <td className="px-3 py-2">
                     {e.labName}
-                    {e.accredited && <span className="ml-1 text-xs text-emerald-600">(ENAC)</span>}
+                    {e.accredited && <span className="ml-1 text-xs text-emerald-600">(ENAC{e.accreditationNo ? ` ${e.accreditationNo}` : ""})</span>}
+                    {(e.uncertainty || e.traceability) && (
+                      <p className="text-[11px] text-slate-400">
+                        {e.uncertainty ? `Incertidumbre ${e.uncertainty}` : ""}
+                        {e.uncertainty && e.traceability ? " · " : ""}
+                        {e.traceability || ""}
+                      </p>
+                    )}
                   </td>
                   <td className="px-3 py-2">{fmtDate(e.dueDate)}</td>
                   <td className="px-3 py-2">
@@ -235,6 +242,9 @@ function RegisterForm({ instrument, onDone }: { instrument: InstWithState; onDon
     result: "ok" as "ok" | "no_ok",
     accredited: instrument.accredited,
     labName: instrument.certLab ?? "",
+    accreditationNo: "",
+    uncertainty: "",
+    traceability: "",
     notes: "",
     operator: "",
   });
@@ -244,6 +254,9 @@ function RegisterForm({ instrument, onDone }: { instrument: InstWithState; onDon
         ...f,
         instrumentId: instrument.id,
         calibratedAt: new Date(f.calibratedAt).toISOString(),
+        accreditationNo: f.accreditationNo.trim() || null,
+        uncertainty: f.uncertainty.trim() || null,
+        traceability: f.traceability.trim() || null,
         notes: f.notes || null,
       }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["calibration"] }); onDone(); },
@@ -276,7 +289,18 @@ function RegisterForm({ instrument, onDone }: { instrument: InstWithState; onDon
           <input type="checkbox" checked={f.accredited} onChange={(e) => setF({ ...f, accredited: e.target.checked })} />
           Laboratorio acreditado ENAC
         </label>
+        {f.accredited && (
+          <Field label="Nº acreditación (ENAC)">
+            <input className={inputCls} placeholder="Ej. 1234/LE2345" value={f.accreditationNo} onChange={(e) => setF({ ...f, accreditationNo: e.target.value })} />
+          </Field>
+        )}
       </div>
+      <Field label="Incertidumbre de medida">
+        <input className={inputCls} placeholder="Ej. ±0,5 °C" value={f.uncertainty} onChange={(e) => setF({ ...f, uncertainty: e.target.value })} />
+      </Field>
+      <Field label="Trazabilidad metrológica">
+        <input className={inputCls} placeholder="Patrones de referencia y cadena de calibración (ISO/IEC 17025)" value={f.traceability} onChange={(e) => setF({ ...f, traceability: e.target.value })} />
+      </Field>
       <Field label="Notas"><input className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       <div className="flex justify-end">
         <Button type="submit" disabled={mut.isPending || f.certificateNo.length < 3 || f.labName.length < 2}>

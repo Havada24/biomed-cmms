@@ -2,10 +2,47 @@ import type { FastifyInstance } from "fastify";
 import { and, desc, eq, gte, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
-import { equipment, testResults } from "../db/schema.ts";
+import { equipment, nonConformities, testResults } from "../db/schema.ts";
+import { nextCode } from "./non-conformities.ts";
 import { testResultInputSchema, testImportRow, testTemplateRunRow } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
+
+/**
+ * Cierre del bucle 62353 ↔ ISO 9001: una verificación de seguridad eléctrica
+ * no conforme genera automáticamente una NC vinculada al equipo y lo deja como
+ * averiado (no apto para uso) si estaba operativo.
+ */
+function ncFromFailedTest(eqId: number, testedAt: string, operator: string, method: string, notes?: string | null) {
+  const eqRow = db.select().from(equipment).where(eq(equipment.id, eqId)).get();
+  const row = db
+    .insert(nonConformities)
+    .values({
+      code: nextCode(),
+      title: `Verificación IEC 62353 no conforme — ${method}`,
+      description: `El ensayo "${method}" del equipo ${eqRow?.name ?? `#${eqId}`} (${eqRow?.inventoryNo ?? eqRow?.serial ?? "—"}) supera el límite permitido.${notes ? ` Detalle: ${notes}` : ""}`,
+      severity: "alta",
+      source: "verificacion",
+      equipmentId: eqId,
+      workOrderId: null,
+      state: "abierta",
+      foundAt: testedAt,
+      reportedBy: operator || "Sistema 62353",
+      cause: null,
+      action: null,
+      correctiveOwner: null,
+      correctiveDue: null,
+      closedAt: null,
+      closedBy: null,
+      notes: null,
+    })
+    .returning()
+    .get();
+  audit(operator || "Sistema 62353", "nc_automatica_verificacion", "non_conformity", row.id, { code: row.code, equipmentId: eqId });
+  if (eqRow && eqRow.status === "operativo") {
+    db.update(equipment).set({ status: "averiado" }).where(eq(equipment.id, eqId)).run();
+  }
+}
 
 export async function testRoutes(app: FastifyInstance) {
   app.get("/api/tests", { preHandler: requireAuth }, async (req) => {
@@ -62,6 +99,7 @@ export async function testRoutes(app: FastifyInstance) {
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
     const row = db.insert(testResults).values(body.data).returning().get();
+    if (!row.passed) ncFromFailedTest(row.equipmentId, row.testedAt, row.operator, row.method, row.notes);
     audit(req.authUser!.name, "verificacion_registrada", "test", row.id, { equipmentId: row.equipmentId, method: row.method, passed: row.passed });
     return reply.code(201).send(row);
   });
@@ -92,6 +130,7 @@ export async function testRoutes(app: FastifyInstance) {
           operator: r.operator,
         }).returning().get()
       );
+      if (!r.passed) ncFromFailedTest(eqId, r.testedAt, r.operator, r.method, r.notes ?? r.label);
     }
     audit(req.authUser!.name, "verificacion_plantilla", "test", eqId, {
       equipmentId: eqId,
@@ -133,6 +172,7 @@ export async function testRoutes(app: FastifyInstance) {
           operator: r.operator,
         }).returning().get()
       );
+      if (!r.passed) ncFromFailedTest(r.equipmentId, r.testedAt, r.operator, r.method, r.notes);
     }
     audit(req.authUser!.name, "importacion_tests", "test", toInsert[0]?.equipmentId ?? null, { imported: inserted.length, skipped });
     return { imported: inserted.length, skipped };

@@ -123,6 +123,9 @@ CREATE TABLE IF NOT EXISTS calibration_events (
   result TEXT NOT NULL CHECK (result IN ('ok','no_ok')),
   accredited INTEGER NOT NULL DEFAULT 0,
   lab_name TEXT NOT NULL,
+  accreditation_no TEXT,
+  uncertainty TEXT,
+  traceability TEXT,
   notes TEXT,
   operator TEXT NOT NULL
 );
@@ -252,7 +255,11 @@ CREATE TABLE IF NOT EXISTS non_conformities (
   corrective_due TEXT,
   closed_at TEXT,
   closed_by TEXT,
-  notes TEXT
+  notes TEXT,
+  eficacia TEXT NOT NULL DEFAULT 'pendiente',
+  eficacia_nota TEXT,
+  eficacia_by TEXT,
+  eficacia_at TEXT
 );
 `;
 
@@ -267,4 +274,12 @@ addColumnIfMissing("work_orders", "pm_schedule_id", "pm_schedule_id INTEGER");
 addColumnIfMissing("work_orders", "planned_date", "planned_date TEXT");
 addColumnIfMissing("notifications", "read", "read INTEGER NOT NULL DEFAULT 0");
 addColumnIfMissing("certificates", "ref_no", "ref_no TEXT");
+// Tanda 7c — ISO 9001 verificación de eficacia en NC e ISO/IEC 17025 en calibración
+addColumnIfMissing("non_conformities", "eficacia", "eficacia TEXT NOT NULL DEFAULT 'pendiente'");
+addColumnIfMissing("non_conformities", "eficacia_nota", "eficacia_nota TEXT");
+addColumnIfMissing("non_conformities", "eficacia_by", "eficacia_by TEXT");
+addColumnIfMissing("non_conformities", "eficacia_at", "eficacia_at TEXT");
+addColumnIfMissing("calibration_events", "accreditation_no", "accreditation_no TEXT");
+addColumnIfMissing("calibration_events", "uncertainty", "uncertainty TEXT");
+addColumnIfMissing("calibration_events", "traceability", "traceability TEXT");
 console.log("✅ Esquema SQLite creado/actualizado en data/biomed.db");
