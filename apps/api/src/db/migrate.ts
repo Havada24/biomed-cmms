@@ -1,5 +1,25 @@
 import { sqlite } from "./client.ts";
 
+/**
+ * Migraciones de esquema versionadas.
+ *
+ * Sustituye al antiguo script monolítico idempotente (CREATE IF NOT EXISTS +
+ * ALTER ADD COLUMN) por una secuencia ordenada de migraciones con journal:
+ * cada versión aplicada queda registrada en `schema_migrations` y solo se
+ * ejecuta una vez, en orden. Para añadir un cambio de esquema en el futuro
+ * basta con añadir una entrada con una versión mayor al final de MIGRATIONS.
+ *
+ * Se ejecuta con `npm run db:push` (Docker, dev y tests importan este módulo
+ * para crear el esquema al arrancar). Es seguro ante reintentos: las
+ * migraciones ya aplicadas se saltan.
+ */
+
+type Migration = {
+  version: string;
+  name: string;
+  up: () => void;
+};
+
 function addColumnIfMissing(table: string, column: string, ddl: string) {
   const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
   if (!cols.some((c) => c.name === column)) {
@@ -8,7 +28,7 @@ function addColumnIfMissing(table: string, column: string, ddl: string) {
   }
 }
 
-const ddl = `
+const DDL_ESQUEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -264,25 +284,81 @@ CREATE TABLE IF NOT EXISTS non_conformities (
 );
 `;
 
-sqlite.exec(ddl);
+/**
+ * Orden de aplicación. Las versiones son inmutables: una vez publicada una
+ * migración no se modifica; los cambios nuevos van en versiones posteriores.
+ */
+const MIGRATIONS: Migration[] = [
+  {
+    version: "0001",
+    name: "esquema_inicial",
+    up: () => {
+      sqlite.exec(DDL_ESQUEMA);
+      // Actualizaciones in-situ para bases ya existentes (histórico)
+      addColumnIfMissing("work_orders", "signed_by", "signed_by TEXT");
+      addColumnIfMissing("work_orders", "signed_at", "signed_at TEXT");
+      addColumnIfMissing("work_orders", "signature_url", "signature_url TEXT");
+      addColumnIfMissing("work_orders", "signed_hash", "signed_hash TEXT");
+      addColumnIfMissing("work_orders", "pm_schedule_id", "pm_schedule_id INTEGER");
+      addColumnIfMissing("work_orders", "planned_date", "planned_date TEXT");
+      addColumnIfMissing("notifications", "read", "read INTEGER NOT NULL DEFAULT 0");
+      addColumnIfMissing("certificates", "ref_no", "ref_no TEXT");
+      // Tanda 8a — revocación de sesiones: token_version invalida JWTs al cambiar la contraseña
+      addColumnIfMissing("users", "token_version", "token_version INTEGER NOT NULL DEFAULT 0");
+      // Tanda 7c — ISO 9001 verificación de eficacia en NC e ISO/IEC 17025 en calibración
+      addColumnIfMissing("non_conformities", "eficacia", "eficacia TEXT NOT NULL DEFAULT 'pendiente'");
+      addColumnIfMissing("non_conformities", "eficacia_nota", "eficacia_nota TEXT");
+      addColumnIfMissing("non_conformities", "eficacia_by", "eficacia_by TEXT");
+      addColumnIfMissing("non_conformities", "eficacia_at", "eficacia_at TEXT");
+      addColumnIfMissing("calibration_events", "accreditation_no", "accreditation_no TEXT");
+      addColumnIfMissing("calibration_events", "uncertainty", "uncertainty TEXT");
+      addColumnIfMissing("calibration_events", "traceability", "traceability TEXT");
+    },
+  },
+];
 
-// Actualizaciones in-situ para bases ya existentes
-addColumnIfMissing("work_orders", "signed_by", "signed_by TEXT");
-addColumnIfMissing("work_orders", "signed_at", "signed_at TEXT");
-addColumnIfMissing("work_orders", "signature_url", "signature_url TEXT");
-addColumnIfMissing("work_orders", "signed_hash", "signed_hash TEXT");
-addColumnIfMissing("work_orders", "pm_schedule_id", "pm_schedule_id INTEGER");
-addColumnIfMissing("work_orders", "planned_date", "planned_date TEXT");
-addColumnIfMissing("notifications", "read", "read INTEGER NOT NULL DEFAULT 0");
-addColumnIfMissing("certificates", "ref_no", "ref_no TEXT");
-// Tanda 8a — revocación de sesiones: token_version invalida JWTs al cambiar la contraseña
-addColumnIfMissing("users", "token_version", "token_version INTEGER NOT NULL DEFAULT 0");
-// Tanda 7c — ISO 9001 verificación de eficacia en NC e ISO/IEC 17025 en calibración
-addColumnIfMissing("non_conformities", "eficacia", "eficacia TEXT NOT NULL DEFAULT 'pendiente'");
-addColumnIfMissing("non_conformities", "eficacia_nota", "eficacia_nota TEXT");
-addColumnIfMissing("non_conformities", "eficacia_by", "eficacia_by TEXT");
-addColumnIfMissing("non_conformities", "eficacia_at", "eficacia_at TEXT");
-addColumnIfMissing("calibration_events", "accreditation_no", "accreditation_no TEXT");
-addColumnIfMissing("calibration_events", "uncertainty", "uncertainty TEXT");
-addColumnIfMissing("calibration_events", "traceability", "traceability TEXT");
-console.log("✅ Esquema SQLite creado/actualizado en data/biomed.db");
+/** Journal: registra qué versiones ya están aplicadas en esta BD. */
+function ensureJournal() {
+  sqlite.exec(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (
+       version TEXT PRIMARY KEY,
+       name TEXT NOT NULL,
+       applied_at TEXT NOT NULL
+     )`
+  );
+}
+
+export function getAppliedVersions(): Set<string> {
+  ensureJournal();
+  const rows = sqlite.prepare("SELECT version FROM schema_migrations").all() as Array<{ version: string }>;
+  return new Set(rows.map((r) => r.version));
+}
+
+export function runMigrations(): string[] {
+  ensureJournal();
+  const applied = getAppliedVersions();
+  const done: string[] = [];
+
+  for (const m of MIGRATIONS) {
+    if (applied.has(m.version)) continue;
+    const apply = sqlite.transaction(() => {
+      m.up();
+      sqlite
+        .prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)")
+        .run(m.version, m.name, new Date().toISOString());
+    });
+    try {
+      apply();
+      done.push(`${m.version}_${m.name}`);
+      console.log(`   ✓ migración ${m.version}_${m.name}`);
+    } catch (err) {
+      console.error(`   ✗ falló la migración ${m.version}_${m.name}:`, err);
+      throw err;
+    }
+  }
+  return done;
+}
+
+// Ejecuta las pendientes al importar (arranque de dev/Docker y tests)
+runMigrations();
+console.log(`✅ Esquema SQLite al día en data/biomed.db (${MIGRATIONS.length} migración(es) definida(s))`);
