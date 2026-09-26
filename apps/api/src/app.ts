@@ -1,6 +1,7 @@
 import "dotenv/config";
 import Fastify from "fastify";
 import fs from "node:fs";
+import path from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import jwt from "@fastify/jwt";
@@ -45,7 +46,12 @@ const DEFAULT_SECRET = "dev-secret-change-me-in-production";
  */
 export async function buildApp(): Promise<FastifyInstance> {
   const NODE_ENV = process.env.NODE_ENV ?? "development";
-  const app = Fastify({ logger: NODE_ENV !== "test" });
+  // trustProxy: detrás de nginx, req.ip usa X-Forwarded-For {$remote_addr} para
+  // que el rate-limit aplique por IP real del cliente y no por la del proxy.
+  const app = Fastify({
+    logger: NODE_ENV !== "test",
+    trustProxy: process.env.TRUST_PROXY === "1" || NODE_ENV === "production",
+  });
 
   // Errores de validación (zod) y 500 en español, sin filtrar detalles internos del servidor
   app.setErrorHandler((err: FastifyError, req, reply) => {
@@ -103,9 +109,23 @@ export async function buildApp(): Promise<FastifyInstance> {
     index: false,
     decorateReply: true,
   });
+  // Tipos MIME seguros que pueden llegar a almacenarse (ver whitelist de
+  // attachments.ts); cualquier otra extensión se sirve como octet-stream.
+  const MIME_BY_EXT: Record<string, string> = {
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".pdf": "application/pdf",
+  };
   app.get("/uploads/*", { preHandler: requireAuth }, (req, reply) => {
     const file = (req.params as { "*": string })["*"];
-    return reply.sendFile(file);
+    const safe = path.basename(file); // bloquea traversal en la ruta
+    const mime = MIME_BY_EXT[path.extname(safe).toLowerCase()] ?? "application/octet-stream";
+    reply.header("Content-Type", mime);
+    // Siempre descarga (nunca inline): un adjunto no puede renderizarse en el
+    // origen de la SPA, aunque fuera un fichero histórico no validado.
+    reply.header("Content-Disposition", `attachment; filename="${encodeURIComponent(safe)}"`);
+    return reply.sendFile(safe);
   });
 
   await app.register(authRoutes);

@@ -23,10 +23,16 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
   } catch {
     return reply.code(401).send({ error: "No autorizado: token inválido o ausente" });
   }
-  const sub = (req.user as { sub?: string | number } | undefined)?.sub;
+  const payload = req.user as { sub?: string | number; tv?: number } | undefined;
+  const sub = payload?.sub;
   if (sub == null) return reply.code(401).send({ error: "No autorizado" });
   const row = db.select().from(users).where(eq(users.id, Number(sub))).get();
   if (!row || !row.active) return reply.code(401).send({ error: "Usuario inactivo o inexistente" });
+  // Revocación de sesiones: un token emitido antes del último cambio de contraseña
+  // (o con otra versión) deja de ser válido (TTL 12 h ya no es suficiente).
+  if ((payload?.tv ?? 0) !== row.tokenVersion) {
+    return reply.code(401).send({ error: "Sesión invalidada: cambió la contraseña de este usuario" });
+  }
   req.authUser = { id: row.id, name: row.name, email: row.email, role: row.role as UserRole };
 }
 

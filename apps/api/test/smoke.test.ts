@@ -30,6 +30,31 @@ let token = "";
 
 const ip = (n: number) => `10.99.0.${n}`;
 
+/** Construye un body multipart/form-data para testear subidas con app.inject() */
+function multipart(
+  fields: Record<string, string>,
+  file: { name: string; mime: string; data: Buffer }
+): { body: Buffer; contentType: string } {
+  const boundary = "----Biomed" + Math.random().toString(36).slice(2);
+  const chunks: Buffer[] = [];
+  const push = (s: string) => chunks.push(Buffer.from(s));
+  for (const [k, v] of Object.entries(fields)) {
+    push(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`);
+  }
+  push(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: ${file.mime}\r\n\r\n`
+  );
+  chunks.push(file.data);
+  push(`\r\n--${boundary}--\r\n`);
+  return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+/** PNG 1x1 válido (firma \x89PNG real) para los tests de subida */
+const VALID_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64"
+);
+
 beforeAll(async () => {
   const hash = await bcrypt.hash("admin123", 4);
   const admin = db.insert(users)
@@ -173,6 +198,7 @@ describe("contraseñas", () => {
   });
 
   it("cambio propio correcto + login con la nueva contraseña", async () => {
+    const oldToken = token;
     const res = await app.inject({
       method: "POST",
       url: "/api/auth/change-password",
@@ -180,11 +206,16 @@ describe("contraseñas", () => {
       payload: { currentPassword: "admin123", newPassword: "temporal123" },
     });
     expect(res.statusCode).toBe(200);
+    // Tanda 8a: el cambio invalida los tokens emitidos previamente
+    const meRevoked = await app.inject({ method: "GET", url: "/api/auth/me", headers: { authorization: `Bearer ${oldToken}` } });
+    expect(meRevoked.statusCode).toBe(401);
     const login = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(4), payload: { email: "admin@test.local", password: "temporal123" } });
     expect(login.statusCode).toBe(200);
+    token = login.json().token as string; // renovar la sesión del resto de tests
   });
 
-  it("reset por admin restaura el acceso", async () => {
+  it("reset por admin restaura el acceso (y revoca los tokens previos)", async () => {
+    const preResetToken = token;
     const res = await app.inject({
       method: "POST",
       url: `/api/users/${adminId}/reset-password`,
@@ -192,7 +223,87 @@ describe("contraseñas", () => {
       payload: { newPassword: "admin123" },
     });
     expect(res.statusCode).toBe(200);
+    const meRevoked = await app.inject({ method: "GET", url: "/api/auth/me", headers: { authorization: `Bearer ${preResetToken}` } });
+    expect(meRevoked.statusCode).toBe(401);
     const login = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(5), payload: { email: "admin@test.local", password: "admin123" } });
     expect(login.statusCode).toBe(200);
+    token = login.json().token as string;
+  });
+});
+
+describe("seguridad · tanda 8a (uploads y aviso público)", () => {
+  it("rechaza subir .html con 415 (XSS almacenado bloqueado)", async () => {
+    const { body, contentType } = multipart(
+      { entityType: "equipment", entityId: String(equipId) },
+      { name: "evil.html", mime: "text/html", data: Buffer.from("<script>alert(1)</script>") }
+    );
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/attachments",
+      headers: { authorization: `Bearer ${token}`, "content-type": contentType },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(415);
+  });
+
+  it("rechaza archivo con tipo declarado falso (PNG que en realidad es HTML) → 415", async () => {
+    const { body, contentType } = multipart(
+      { entityType: "equipment", entityId: String(equipId) },
+      { name: "fake.png", mime: "image/png", data: Buffer.from("<script>alert(1)</script>") }
+    );
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/attachments",
+      headers: { authorization: `Bearer ${token}`, "content-type": contentType },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(415);
+  });
+
+  it("sube un PNG válido y lo sirve como descarga con content-type seguro", async () => {
+    const { body, contentType } = multipart(
+      { entityType: "equipment", entityId: String(equipId) },
+      { name: "foto.png", mime: "image/png", data: VALID_PNG }
+    );
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/attachments",
+      headers: { authorization: `Bearer ${token}`, "content-type": contentType },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(201);
+    const { url } = res.json();
+    expect(url).toMatch(/^\/uploads\/att-[0-9a-f-]+\.png$/);
+
+    const file = await app.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } });
+    expect(file.statusCode).toBe(200);
+    expect(file.headers["content-type"]).toBe("image/png");
+    expect(file.headers["content-disposition"]).toContain("attachment");
+    // traversal: pedir la ruta con ../ debe resolver al fichero seguro o fallar limpio
+    const trav = await app.inject({ method: "GET", url: "/uploads/../../etc/passwd", headers: { authorization: `Bearer ${token}` } });
+    expect([400, 403, 404]).toContain(trav.statusCode);
+  });
+
+  it("aviso público: equipo inexistente responde 201 uniforme sin id (sin oráculo de inventario)", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/public/aviso",
+      remoteAddress: ip(60),
+      payload: { equipmentId: 99999, reportedBy: "P. Prueba", description: "Test auditoría no conforme" },
+    });
+    expect(res.statusCode).toBe(201);
+    const json = res.json();
+    expect(json.ok).toBe(true);
+    expect(json.id).toBeUndefined();
+  });
+
+  it("aviso público: rate-limit propio → 429 al intento 11 de la misma IP", async () => {
+    const payload = { equipmentId: 99999, reportedBy: "P. Prueba", description: "Test auditoría no conforme" };
+    for (let i = 0; i < 10; i++) {
+      const r = await app.inject({ method: "POST", url: "/api/public/aviso", remoteAddress: ip(61), payload });
+      expect(r.statusCode).not.toBe(429);
+    }
+    const r11 = await app.inject({ method: "POST", url: "/api/public/aviso", remoteAddress: ip(61), payload });
+    expect(r11.statusCode).toBe(429);
   });
 });

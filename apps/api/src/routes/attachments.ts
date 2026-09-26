@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
@@ -14,6 +15,36 @@ export const uploadsDir = path.join(baseDir, "uploads");
 fs.mkdirSync(uploadsDir, { recursive: true });
 
 const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
+
+/**
+ * Tipos permitidos para adjuntos (bloquea .html/.svg/.exe y cualquier cosa que
+ * un navegador pueda ejecutar o renderizar inline en el origen de la SPA).
+ * Cada entrada valida además la firma (magic bytes) para evitar tipo declarado
+ * falso con payload ejecutable.
+ */
+const ALLOWED_TYPES: Record<string, { ext: string; magic: (buf: Buffer) => boolean }> = {
+  "image/jpeg": {
+    ext: ".jpg",
+    magic: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  },
+  "image/png": {
+    ext: ".png",
+    magic: (b) =>
+      b.length > 8 &&
+      b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  },
+  "image/webp": {
+    ext: ".webp",
+    magic: (b) =>
+      b.length > 12 &&
+      b.subarray(0, 4).toString("ascii") === "RIFF" &&
+      b.subarray(8, 12).toString("ascii") === "WEBP",
+  },
+  "application/pdf": {
+    ext: ".pdf",
+    magic: (b) => b.length > 4 && b.subarray(0, 4).toString("ascii") === "%PDF",
+  },
+};
 
 /** Los campos de formulario de @fastify/multipart pueden llegar como string o { value } */
 function fieldValue(v: unknown): string {
@@ -49,11 +80,21 @@ export async function attachmentRoutes(app: FastifyInstance) {
       .safeParse({ entityType: fieldValue(part.fields.entityType), entityId: fieldValue(part.fields.entityId) });
     if (!meta.success) return reply.code(400).send({ error: "Faltan entityType/entityId en el formulario" });
 
-    const ext = path.extname(part.filename).slice(0, 12).toLowerCase();
-    const storedName = `att-${Date.now()}-${Math.random().toString(36).slice(2, 10)}${ext}`;
+    const declared = (part.mimetype || "").toLowerCase();
+    const allowed = ALLOWED_TYPES[declared];
+    if (!allowed) {
+      return reply.code(415).send({ error: "Tipo de archivo no permitido (jpg, png, webp o pdf)" });
+    }
+
     const buf = await part.toBuffer();
     if (buf.length === 0) return reply.code(400).send({ error: "Archivo vacío" });
+    if (buf.length > MAX_SIZE) return reply.code(413).send({ error: "El archivo supera los 10 MB" });
+    if (!allowed.magic(buf)) {
+      return reply.code(415).send({ error: "El contenido del archivo no coincide con su tipo declarado" });
+    }
 
+    // Nombre interno nuestro (UUID + extensión segura): imposible traversal/sobreescritura
+    const storedName = `att-${randomUUID()}${allowed.ext}`;
     await fs.promises.writeFile(path.join(uploadsDir, storedName), buf);
 
     const row = db
@@ -61,9 +102,9 @@ export async function attachmentRoutes(app: FastifyInstance) {
       .values({
         entityType: meta.data.entityType,
         entityId: meta.data.entityId,
-        filename: part.filename.slice(0, 200),
+        filename: path.basename(part.filename || "adjunto").slice(0, 200) || "adjunto",
         storedName,
-        mime: part.mimetype || "application/octet-stream",
+        mime: declared,
         size: buf.length,
         uploadedBy: req.authUser!.name,
         createdAt: now(),

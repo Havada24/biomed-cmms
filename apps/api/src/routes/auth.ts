@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { users } from "../db/schema.ts";
@@ -26,7 +26,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!user.active) return reply.code(403).send({ error: "Usuario desactivado" });
 
     const token = app.jwt.sign(
-      { sub: String(user.id), name: user.name, email: user.email, role: user.role },
+      { sub: String(user.id), name: user.name, email: user.email, role: user.role, tv: user.tokenVersion },
       { expiresIn: "12h" }
     );
     return { token, user: { id: user.id, name: user.name, email: user.email, role: user.role, active: true, createdAt: user.createdAt } };
@@ -66,7 +66,7 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(401).send({ error: "La contraseña actual no es correcta" });
     }
     db.update(users)
-      .set({ passwordHash: await bcrypt.hash(body.data.newPassword, 10) })
+      .set({ passwordHash: await bcrypt.hash(body.data.newPassword, 10), tokenVersion: sql`${users.tokenVersion} + 1` })
       .where(eq(users.id, user.id))
       .run();
     audit(req.authUser!.name, "password_cambiada", "user", user.id, {});

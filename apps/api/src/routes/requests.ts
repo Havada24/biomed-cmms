@@ -42,20 +42,34 @@ export async function requestRoutes(app: FastifyInstance) {
   });
 
   // Público: aviso desde el QR (sin autenticación)
-  app.post("/api/public/aviso", async (req, reply) => {
-    const body = serviceRequestInputSchema.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
-    const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
-    if (!eqRow) return reply.code(404).send({ error: "Equipo no encontrado" });
-    const row = db.insert(serviceRequests).values({ ...body.data, status: "abierto", createdAt: now() }).returning().get();
-    await notifyRecipients(
-      "aviso",
-      `Nuevo aviso de avería (QR): ${eqRow.name}`,
-      `Equipo: ${eqRow.name} (${eqRow.brand} ${eqRow.model} · ${eqRow.department})\n\n${row.description}\n\nNotificado por: ${row.reportedBy}`,
-      ["tecnico", "admin"]
-    );
-    return reply.code(201).send({ id: row.id, ok: true, message: "Aviso registrado" });
-  });
+  app.post(
+    "/api/public/aviso",
+    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const body = serviceRequestInputSchema.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
+      // Respuesta uniforme (siempre 201, sin id): evita el oráculo de inventario
+      // (antes 201 vs 404 delataba qué equipos existen).
+      const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
+      if (eqRow) {
+        // Sin suplantación: lo notificado es siempre una persona externa a la sesión
+        const reportedBy = `Público — ${body.data.reportedBy.slice(0, 60)}`;
+        const row = db
+          .insert(serviceRequests)
+          .values({ ...body.data, reportedBy, status: "abierto", createdAt: now() })
+          .returning()
+          .get();
+        await notifyRecipients(
+          "aviso",
+          `Nuevo aviso de avería (QR): ${eqRow.name}`,
+          `Equipo: ${eqRow.name} (${eqRow.brand} ${eqRow.model} · ${eqRow.department})\n\n${row.description}\n\nNotificado por: ${row.reportedBy}`,
+          ["tecnico", "admin"]
+        );
+        audit("Sistema", "aviso_publico", "request", row.id, { equipmentId: row.equipmentId, ip: req.ip });
+      }
+      return reply.code(201).send({ ok: true, message: "Aviso registrado" });
+    }
+  );
 
   // Convertir aviso en OT correctiva
   app.post("/api/requests/:id/convert", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {

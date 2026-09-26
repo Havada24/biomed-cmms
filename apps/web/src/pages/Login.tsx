@@ -7,8 +7,11 @@ import { Button, Field, inputCls } from "../components/ui";
 export default function Login() {
   const { login } = useAuth();
   const nav = useNavigate();
-  const [email, setEmail] = useState("admin@demo.local");
-  const [password, setPassword] = useState("admin123");
+  // Las credenciales demo solo se rellenan en desarrollo; en producción el
+  // formulario arranca vacío (no se publicita admin/admin123).
+  const isDemo = import.meta.env.DEV;
+  const [email, setEmail] = useState(isDemo ? "admin@demo.local" : "");
+  const [password, setPassword] = useState(isDemo ? "admin123" : "");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -48,9 +51,11 @@ export default function Login() {
             {loading ? "Entrando…" : "Entrar"}
           </Button>
         </form>
-        <p className="mt-4 text-center text-xs text-slate-400">
-          Demo: admin@demo.local / admin123 · tecnico@demo.local / tecnico123
-        </p>
+        {isDemo && (
+          <p className="mt-4 text-center text-xs text-slate-400">
+            Demo: admin@demo.local / admin123 · tecnico@demo.local / tecnico123
+          </p>
+        )}
       </div>
     </div>
   );

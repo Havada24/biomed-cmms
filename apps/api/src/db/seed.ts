@@ -23,6 +23,16 @@ import {
 import { sql } from "drizzle-orm";
 
 async function seed() {
+  // En producción no se siembra una contraseña por defecto: exige SEED_ADMIN_PASSWORD
+  // (y opcionalmente SEED_ADMIN_EMAIL) para crear el primer usuario administrador.
+  const isProd = process.env.NODE_ENV === "production";
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.toLowerCase() || "admin@demo.local";
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD || (isProd ? "" : "admin123");
+  if (isProd && !adminPassword) {
+    console.error("⛔ En producción la siembra exige SEED_ADMIN_PASSWORD (y opcionalmente SEED_ADMIN_EMAIL) en el entorno.");
+    process.exit(1);
+  }
+
   // Limpia (solo si no hay usuarios) para no pisar datos reales
   const existing = db.select({ id: users.id }).from(users).all();
   if (existing.length > 0) {
@@ -44,14 +54,14 @@ async function seed() {
   const [admin, tec, enf] = db
     .insert(users)
     .values([
-      { name: "Ana Admin", email: "admin@demo.local", passwordHash: pass("admin123"), role: "admin", active: true, createdAt: t },
+      { name: "Ana Admin", email: adminEmail, passwordHash: pass(adminPassword), role: "admin", active: true, createdAt: t },
       { name: "Luis Técnico", email: "tecnico@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, createdAt: t },
       { name: "Marta Enfermería", email: "enfermeria@demo.local", passwordHash: pass("enfermeria123"), role: "enfermeria", active: true, createdAt: t },
     ])
     .returning()
     .all();
 
-  console.log("👤 Usuarios:", admin.email, "/ admin123", "·", tec.email, "/ tecnico123");
+  console.log(`👤 Usuarios: ${admin.email}${isProd ? "" : " / admin123"} · ${tec.email}${isProd ? "" : " / tecnico123"}`);
 
   const eqs = db
     .insert(equipment)

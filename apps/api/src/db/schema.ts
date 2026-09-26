@@ -7,6 +7,7 @@ export const users = sqliteTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: text("role", { enum: ["admin", "tecnico", "enfermeria"] }).notNull(),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
+  tokenVersion: integer("token_version").notNull().default(0),
   createdAt: text("created_at").notNull(),
 });
 
