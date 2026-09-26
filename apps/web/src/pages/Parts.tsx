@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Minus, PackagePlus, Pencil, Plus, ShoppingCart, Trash2, Truck, XCircle } from "lucide-react";
 import type { Equipment, Part, PartUsage, PurchaseOrder, WorkOrder, Paged } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
-import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader } from "../components/ui";
-import { SortableTh, useSortableRows } from "../components/useSortableRows";
+import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
+import { SortableTh, type SortDir } from "../components/useSortableRows";
 import { useToast } from "../components/Toast";
 
 type PartWithLow = Part & { lowStock: boolean };
+type PartsPage = Paged<PartWithLow> & { lowTotal: number };
+
+const PAGE_SIZE = 25;
+const SORTABLE_COLS = ["name", "category", "stock", "minStock", "unitCost", "location"];
 
 export default function Parts() {
   const { hasRole } = useAuth();
@@ -17,15 +21,42 @@ export default function Parts() {
   const canEdit = hasRole("admin", "tecnico");
   const canDelete = hasRole("admin");
   const [filter, setFilter] = useState<"" | "low">("");
+  const [page, setPage] = useState(1);
+  const [sortKey, setSortKey] = useState<string | null>("name");
+  const [dir, setDir] = useState<SortDir>("asc");
   const [createOpen, setCreateOpen] = useState(false);
   const [editFor, setEditFor] = useState<Part | null>(null);
   const [opsFor, setOpsFor] = useState<PartWithLow | null>(null); // uso / reposición
   const [historyFor, setHistoryFor] = useState<Part | null>(null);
 
-  const { data: parts, isLoading } = useQuery({
-    queryKey: ["parts"],
-    queryFn: () => apiGet<PartWithLow[]>("/api/parts"),
+  // Los cambios de filtro/orden vuelven a la primera página
+  useEffect(() => {
+    setPage(1);
+  }, [filter, sortKey, dir]);
+
+  const toggleSort = (k: string) => {
+    if (sortKey === k) setDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortKey(k);
+      setDir("asc");
+    }
+  };
+
+  const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+  if (filter) params.set("low", "true");
+  if (sortKey && SORTABLE_COLS.includes(sortKey)) {
+    params.set("sort", sortKey);
+    params.set("dir", dir);
+  }
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["parts", params.toString()],
+    queryFn: () => apiGet<PartsPage>(`/api/parts?${params.toString()}`),
   });
+
+  const partRows = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const lowTotal = data?.lowTotal ?? 0;
 
   const inval = () => {
     qc.invalidateQueries({ queryKey: ["parts"] });
@@ -41,14 +72,11 @@ export default function Parts() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo eliminar el repuesto"),
   });
 
-  const filtered = parts?.filter((p) => !filter || p.lowStock) ?? [];
-  const { sorted: partRows, sortKey, dir, toggle } = useSortableRows(filtered, { key: "name" });
-
   return (
     <div>
       <PageHeader
         title="Stock de repuestos"
-        subtitle="Piezas y consumibles por equipo, mínimos de reposición y consumos vinculados a OTs."
+        subtitle={`${total} repuestos en el resultado · piezas y consumibles por equipo.`}
         actions={
           canEdit && (
             <div className="flex gap-2">
@@ -61,7 +89,7 @@ export default function Parts() {
       <div className="mb-4 flex gap-2">
         <button onClick={() => setFilter("")} className={`rounded-full px-3 py-1 text-xs font-medium transition ${filter === "" ? "bg-slate-800 text-white" : "bg-white text-slate-600 border border-slate-300 hover:bg-slate-50"}`}>Todos</button>
         <button onClick={() => setFilter("low")} className={`rounded-full px-3 py-1 text-xs font-medium transition ${filter === "low" ? "bg-rose-600 text-white" : "bg-white text-rose-600 border border-rose-300 hover:bg-rose-50"}`}>
-          ⚠ Bajo mínimo ({parts?.filter((p) => p.lowStock).length ?? 0})
+          ⚠ Bajo mínimo ({lowTotal})
         </button>
       </div>
 
@@ -75,16 +103,16 @@ export default function Parts() {
       ) : (
         <Card>
           <div className="max-h-[65vh] overflow-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900">
               <tr>
-                <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Repuesto</SortableTh>
-                <SortableTh k="category" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Categoría</SortableTh>
-                <SortableTh k="stock" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Stock</SortableTh>
-                <SortableTh k="minStock" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Mínimo</SortableTh>
+                <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggleSort} className="px-3 py-2 text-left">Repuesto</SortableTh>
+                <SortableTh k="category" sortKey={sortKey} dir={dir} onToggle={toggleSort} className="px-3 py-2 text-left">Categoría</SortableTh>
+                <SortableTh k="stock" sortKey={sortKey} dir={dir} onToggle={toggleSort} className="px-3 py-2 text-left">Stock</SortableTh>
+                <SortableTh k="minStock" sortKey={sortKey} dir={dir} onToggle={toggleSort} className="px-3 py-2 text-left">Mínimo</SortableTh>
                 <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Estado</th>
-                <SortableTh k="unitCost" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Coste ud.</SortableTh>
-                <SortableTh k="location" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Ubicación</SortableTh>
+                <SortableTh k="unitCost" sortKey={sortKey} dir={dir} onToggle={toggleSort} className="px-3 py-2 text-left">Coste ud.</SortableTh>
+                <SortableTh k="location" sortKey={sortKey} dir={dir} onToggle={toggleSort} className="px-3 py-2 text-left">Ubicación</SortableTh>
                 <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Acciones</th>
               </tr>
             </thead>
@@ -132,6 +160,7 @@ export default function Parts() {
             </tbody>
           </table>
           </div>
+          <Pagination page={page} total={total} pageSize={PAGE_SIZE} onChange={setPage} />
         </Card>
       )}
 

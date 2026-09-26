@@ -5,7 +5,7 @@ import type { Contract, Equipment } from "@biomed/shared";
 import { CONTRACT_TYPES } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
-import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
 import { useToast } from "../components/Toast";
 
 type ContractList = Contract & { state: "vigente" | "proximo" | "vencido" | "indefinido" };
@@ -17,6 +17,8 @@ function daysUntil(end: string | null): number | null {
 
 const statusColor: Record<string, string> = { vigente: "operativo", proximo: "proximo", vencido: "averiado", indefinido: "en_espera_pieza" };
 
+const CONTRACTS_PAGE = 8;
+
 export default function Contracts() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
@@ -25,6 +27,7 @@ export default function Contracts() {
   const canDelete = hasRole("admin");
   const [createOpen, setCreateOpen] = useState(false);
   const [editFor, setEditFor] = useState<Contract | null>(null);
+  const [page, setPage] = useState(1);
 
   const { data: contracts, isLoading } = useQuery({
     queryKey: ["contracts"],
@@ -83,7 +86,7 @@ export default function Contracts() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-          {contracts.map((c) => {
+          {(contracts ?? []).slice((Math.min(page, Math.max(1, Math.ceil((contracts?.length ?? 0) / CONTRACTS_PAGE))) - 1) * CONTRACTS_PAGE, Math.min(page, Math.max(1, Math.ceil((contracts?.length ?? 0) / CONTRACTS_PAGE))) * CONTRACTS_PAGE).map((c) => {
             const d = daysUntil(c.endDate);
             const daysTxt = d == null ? "indefinido" : d < 0 ? `vencido hace ${-d} d` : `vence en ${d} d`;
             return (
@@ -127,6 +130,7 @@ export default function Contracts() {
             );
           })}
           </div>
+          <Pagination page={Math.min(page, Math.max(1, Math.ceil((contracts?.length ?? 0) / CONTRACTS_PAGE)))} total={contracts?.length ?? 0} pageSize={CONTRACTS_PAGE} onChange={setPage} />
         </div>
       )}
 

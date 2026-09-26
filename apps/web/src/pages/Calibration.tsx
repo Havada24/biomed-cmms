@@ -5,13 +5,14 @@ import type { CalibrationEvent, CalibrationInstrument } from "@biomed/shared";
 import { apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
 import {
-  Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader,
+  Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader, Pagination,
 } from "../components/ui";
 import { useToast } from "../components/Toast";
 import CertificateModal from "../components/CertificateModal";
 
 type InstWithState = CalibrationInstrument & { state: "al_dia" | "proximo" | "vencido" };
 const iconByState = { al_dia: "🟢", proximo: "🟡", vencido: "🔴" };
+const CALIBRATION_PAGE = 6;
 
 interface EventsResponse {
   instrument: CalibrationInstrument;
@@ -28,6 +29,7 @@ export default function Calibration() {
   const [registerInst, setRegisterInst] = useState<InstWithState | null>(null);
   const [eventsInst, setEventsInst] = useState<CalibrationInstrument | null>(null);
   const [certFor, setCertFor] = useState<{ instrument: CalibrationInstrument; event: CalibrationEvent } | null>(null);
+  const [page, setPage] = useState(1);
 
   const { data: instruments, isLoading } = useQuery({
     queryKey: ["calibration"],
@@ -67,8 +69,9 @@ export default function Calibration() {
           action={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo instrumento</Button>}
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {instruments.map((inst) => (
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+          {(instruments ?? []).slice((Math.min(page, Math.max(1, Math.ceil((instruments?.length ?? 0) / CALIBRATION_PAGE))) - 1) * CALIBRATION_PAGE, Math.min(page, Math.max(1, Math.ceil((instruments?.length ?? 0) / CALIBRATION_PAGE))) * CALIBRATION_PAGE).map((inst) => (
             <Card
               key={inst.id}
               className="flex flex-col"
@@ -119,6 +122,8 @@ export default function Calibration() {
             </Card>
           ))}
         </div>
+          <Pagination page={Math.min(page, Math.max(1, Math.ceil((instruments?.length ?? 0) / CALIBRATION_PAGE)))} total={instruments?.length ?? 0} pageSize={CALIBRATION_PAGE} onChange={setPage} />
+        </>
       )}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo instrumento de calibración">
