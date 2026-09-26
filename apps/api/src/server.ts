@@ -33,8 +33,23 @@ import { shareRoutes } from "./routes/share.ts";
 import { nonConformityRoutes } from "./routes/non-conformities.ts";
 import { requireAuth } from "./auth.ts";
 import { startScheduler } from "./lib/scheduler.ts";
+import { ZodError } from "zod";
+import type { FastifyError } from "fastify";
 
 const app = Fastify({ logger: true });
+
+// Errores de validación (zod) y 500 en español, sin filtrar detalles internos del servidor
+app.setErrorHandler((err: FastifyError, req, reply) => {
+  const zodErr = err instanceof ZodError;
+  const status = err.statusCode ?? (zodErr ? 400 : 500);
+  if (status >= 500) req.log.error({ err }, "Error interno del servidor");
+  const message = zodErr
+    ? "Datos de entrada no válidos"
+    : status >= 500
+      ? "Error interno del servidor"
+      : err.message || "Error";
+  reply.code(status).send({ error: message });
+});
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";

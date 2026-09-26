@@ -4,7 +4,7 @@ import { Download, Mail, Printer, Search, Table2 } from "lucide-react";
 import type { CertificateBookRow, Paged } from "@biomed/shared";
 import { CERTIFICATE_TYPES } from "@biomed/shared";
 import { apiGet, apiPost, downloadApiFile } from "../api";
-import { Badge, Button, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
+import { Badge, Button, EmptyState, ErrorBlock, Field, fmtDate, inputCls, LoadingBlock, Modal, PageHeader, Pagination } from "../components/ui";
 import { downloadCsv } from "../utils/csv";
 
 function fmtSize(bytes: number): string {
@@ -18,7 +18,7 @@ export default function Certificates() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
 
-  const { data: book, isLoading } = useQuery({
+  const { data: book, isLoading, isError, refetch } = useQuery({
     queryKey: ["certs-book", type, q, page],
     queryFn: () =>
       apiGet<Paged<CertificateBookRow>>(
@@ -105,8 +105,10 @@ export default function Certificates() {
 
       {csvNote && <p className="mb-2 text-xs text-amber-600">{csvNote}</p>}
 
-      {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
+      {isError ? (
+        <ErrorBlock message="No se pudo cargar el libro de certificados" onRetry={() => refetch()} />
+      ) : isLoading ? (
+        <LoadingBlock rows={4} />
       ) : items.length === 0 ? (
         <EmptyState message="Aún no hay certificados. Genera uno desde Verificaciones o Calibración." />
       ) : (

@@ -5,7 +5,7 @@ import { CalendarClock, ChevronLeft, ChevronRight, ClipboardList, Play } from "l
 import type { PmSchedule } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
-import { Badge, Button, EmptyState, fmtDate, PageHeader } from "../components/ui";
+import { Badge, Button, EmptyState, ErrorBlock, fmtDate, LoadingBlock, PageHeader } from "../components/ui";
 
 type PmWithExtras = PmSchedule & { inventoryNo: string | null; department: string; state: "al_dia" | "proximo" | "vencido" };
 
@@ -29,7 +29,7 @@ export default function CalendarioPM() {
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
 
-  const { data: pms, isLoading } = useQuery({ queryKey: ["pm"], queryFn: () => apiGet<PmWithExtras[]>("/api/pm") });
+  const { data: pms, isLoading, isError, refetch } = useQuery({ queryKey: ["pm"], queryFn: () => apiGet<PmWithExtras[]>("/api/pm") });
 
   const run = useMutation({
     mutationFn: (id: number) => apiPost(`/api/pm/${id}/run`),
@@ -87,8 +87,10 @@ export default function CalendarioPM() {
         }
       />
 
-      {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
+      {isError ? (
+        <ErrorBlock message="No se pudo cargar el calendario de mantenimiento" onRetry={() => refetch()} />
+      ) : isLoading ? (
+        <LoadingBlock rows={3} />
       ) : (
         <>
           {/* Bandeja de vencidos */}

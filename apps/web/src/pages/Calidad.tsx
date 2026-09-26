@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, Pencil, Plus, Search } from "lucide-react"
 import type { Equipment, Nc, Paged } from "@biomed/shared";
 import { NC_SOURCES, NC_STATES } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
-import { Badge, Button, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader } from "../components/ui";
+import { Badge, Button, EmptyState, ErrorBlock, Field, fmtDate, humanize, inputCls, LoadingBlock, Modal, PageHeader } from "../components/ui";
 
 type NcSummary = { abiertas: number; enCurso: number; cerradas: number; altaPrioridad: number };
 
@@ -19,7 +19,7 @@ export default function Calidad() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editFor, setEditFor] = useState<Nc | null>(null);
 
-  const { data: page, isLoading } = useQuery({
+  const { data: page, isLoading, isError, refetch } = useQuery({
     queryKey: ["nc", state, q],
     queryFn: () =>
       apiGet<Paged<Nc>>(
@@ -75,8 +75,10 @@ export default function Calidad() {
         ))}
       </div>
 
-      {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
+      {isError ? (
+        <ErrorBlock message="No se pudieron cargar las no conformidades" onRetry={() => refetch()} />
+      ) : isLoading ? (
+        <LoadingBlock rows={4} />
       ) : items.length === 0 ? (
         <EmptyState message="Sin no conformidades con ese filtro. Regístralas para hacer seguimiento de la calidad del servicio." />
       ) : (

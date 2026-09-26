@@ -4,7 +4,7 @@ import { BookMarked, BarChart3, Download, Package, ShieldCheck } from "lucide-re
 import type { AnualRd1616, Dashboard, Paged } from "@biomed/shared";
 import { useParams } from "react-router-dom";
 import { apiGet } from "../api";
-import { Badge, Card, EmptyState, fmtDate } from "../components/ui";
+import { Badge, Card, EmptyState, fmtDate, LoadingBlock } from "../components/ui";
 
 type PublicCert = { id: number; type: string; refNo: string | null; signer: string; createdAt: string; storedName: string; entityName: string | null };
 type PublicEq = { id: number; name: string; brand: string; model: string; serial: string; inventoryNo: string | null; department: string; location: string | null; riskClass: string; status: string };
@@ -88,7 +88,10 @@ export default function Compartido() {
             ))}
           </div>
 
-          {tab === "resumen" && resumen.data && (
+          {tab === "resumen" && (resumen.isLoading ? (
+            <LoadingBlock rows={3} />
+          ) : (
+            resumen.data && (
             <div className="grid gap-4 sm:grid-cols-2">
               <Card title="Parque biomédico">
                 <div className="grid grid-cols-2 gap-3">
@@ -109,7 +112,9 @@ export default function Compartido() {
                 </ul>
               </Card>
             </div>
-          )}
+          )
+          )
+        )}
 
           {tab === "anual" && anual.data && (
             <Card title={`Informe anual de verificaciones — ${anual.data.year}`}>
