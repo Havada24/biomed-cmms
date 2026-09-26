@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { parts, purchaseOrders } from "../db/schema.ts";
@@ -39,7 +39,11 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
       .innerJoin(parts, eq(purchaseOrders.partId, parts.id));
 
     const scoped = q.state ? base.where(eq(purchaseOrders.state, q.state)) : base;
-    const total = scoped.all().length;
+    const countBase = db
+      .select({ n: sql<number>`count(*)` })
+      .from(purchaseOrders)
+      .innerJoin(parts, eq(purchaseOrders.partId, parts.id));
+    const total = (q.state ? countBase.where(eq(purchaseOrders.state, q.state)) : countBase).get()?.n ?? 0;
     const items = scoped
       .orderBy(desc(purchaseOrders.createdAt))
       .limit(q.pageSize)

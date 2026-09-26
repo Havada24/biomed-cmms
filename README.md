@@ -34,6 +34,7 @@ npm run dev          # API :4000 + Web :5173
 ```
 
 Usuarios demo: `admin@demo.local` / `admin123` · `tecnico@demo.local` / `tecnico123`
+(las credenciales solo se precargan en el formulario de login en **desarrollo**; en producción el formulario arranca vacío)
 
 ## Verificación (smoke tests)
 
@@ -43,7 +44,11 @@ npm test               # suite vitest del API (BD aislada en /tmp, sin tocar la 
 
 Cubre: health, login (éxito/fallo/rate-limit 10/min → 429), acceso protegido,
 bucle **IEC 62353 → NC automática + equipo averiado**, cierre de NC con eficacia
-(ISO 9001), cambio y reset de contraseña.
+(ISO 9001), cambio y reset de contraseña (con **revocación de tokens**),
+subida de adjuntos (rechazo de `.html`, magic bytes, descarga forzada),
+aviso público QR (respuesta uniforme 201 sin oráculo de inventario, rate-limit),
+IDOR de checklist de OTs, cancelación de OTs cerradas, reglas de último admin,
+CORS por allowlist, SMTP enmascarado y scope de accesos a adjuntos por entidad.
 
 ## Copias de seguridad
 
@@ -68,7 +73,14 @@ docker compose up -d --build   # SPA → http://localhost:8080
 ```
 
 - `WEB_PORT=9000` cambia el puerto de la SPA (`docker compose up` con esa variable).
-- El API queda interno; nginx sirve la SPA y hace de proxy inverso (`/api`, `/uploads`).
+- El API queda interno; nginx sirve la SPA y hace de proxy inverso (`/api`, `/uploads`)
+  con cabeceras de seguridad (CSP, X-Frame-Options, nosniff) y `server_tokens off`.
+- **La siembra en producción exige definir la contraseña del admin** en el entorno:
+  `SEED_ADMIN_PASSWORD` (y opcionalmente `SEED_ADMIN_EMAIL`) — nunca se siembra
+  `admin123` por defecto fuera de desarrollo. Login con NODE_ENV=production no
+  precarga credenciales demo.
+- `ALLOWED_ORIGINS=a,https://dominio` restringe CORS a una lista; sin la variable
+  solo se aceptan mismo origen y orígenes `localhost`/`127.0.0.1` (dev).
 - La BD y los adjuntos persisten en el volumen `biomed-data`.
 - Los backups viven dentro de `data/backups/` del volumen; para restaurar:
 

@@ -34,6 +34,9 @@ import { purchaseOrderRoutes } from "./routes/purchase-orders.ts";
 import { shareRoutes } from "./routes/share.ts";
 import { nonConformityRoutes } from "./routes/non-conformities.ts";
 import { requireAuth } from "./auth.ts";
+import { eq } from "drizzle-orm";
+import { db } from "./db/client.ts";
+import { attachments as attachmentRows } from "./db/schema.ts";
 import { ZodError } from "zod";
 import type { FastifyError } from "fastify";
 
@@ -76,7 +79,16 @@ export async function buildApp(): Promise<FastifyInstance> {
   }
   const secret = JWT_SECRET || DEFAULT_SECRET;
 
-  await app.register(cors, { origin: true });
+  // CORS sin reflejar orígenes arbitrarios: allowlist por entorno (ALLOWED_ORIGINS)
+  // y, por defecto, solo mismo origen y orígenes de desarrollo local (Vite :5173).
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true); // peticiones sin origen (curl, healthchecks)
+      if (allowedOrigins.length > 0) return cb(null, allowedOrigins.includes(origin));
+      return cb(null, origin.startsWith("http://localhost:") || origin.startsWith("http://127.0.0.1:"));
+    },
+  });
   // Cabeceras de seguridad (helmet): CSP estricta en producción, nosniff,
   // anti-clickjacking y referrer seguro. crossOriginResourcePolicy 'cross-origin'
   // para que la SPA (otro origen) pueda mostrar /uploads/* y certificados.
@@ -120,11 +132,18 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.get("/uploads/*", { preHandler: requireAuth }, (req, reply) => {
     const file = (req.params as { "*": string })["*"];
     const safe = path.basename(file); // bloquea traversal en la ruta
+    // Control de acceso por adjunto registrado: sin fila en BD no se sirve, y los
+    // adjuntos de órdenes de trabajo son solo para mantenimiento (admin/tecnico).
+    const meta = db.select().from(attachmentRows).where(eq(attachmentRows.storedName, safe)).get();
+    if (!meta) return reply.code(404).send({ error: "Adjunto no encontrado" });
+    if (meta.entityType === "work_order" && req.authUser!.role !== "admin" && req.authUser!.role !== "tecnico") {
+      return reply.code(403).send({ error: "No tienes acceso a este adjunto" });
+    }
     const mime = MIME_BY_EXT[path.extname(safe).toLowerCase()] ?? "application/octet-stream";
     reply.header("Content-Type", mime);
     // Siempre descarga (nunca inline): un adjunto no puede renderizarse en el
     // origen de la SPA, aunque fuera un fichero histórico no validado.
-    reply.header("Content-Disposition", `attachment; filename="${encodeURIComponent(safe)}"`);
+    reply.header("Content-Disposition", `attachment; filename="${encodeURIComponent(meta.filename)}"`);
     return reply.sendFile(safe);
   });
 

@@ -37,9 +37,9 @@ export async function authRoutes(app: FastifyInstance) {
   app.post("/api/auth/register", { preHandler: requireAuth }, async (req, reply) => {
     if (req.authUser!.role !== "admin") return reply.code(403).send({ error: "Solo admin" });
     const schema = z.object({
-      name: z.string().min(2),
-      email: z.string().email(),
-      password: z.string().min(6),
+      name: z.string().min(2).max(120),
+      email: z.string().email().max(255),
+      password: z.string().min(6).max(128),
       role: z.enum(["admin", "tecnico", "enfermeria"]),
     });
     const body = schema.safeParse(req.body);

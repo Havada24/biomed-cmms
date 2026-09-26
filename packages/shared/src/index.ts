@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+/** Fecha en ISO textual cuyo valor debe ser parseable (bloquea fechas inválidas → 500) */
+export const zDateString = z.string().refine((s) => !Number.isNaN(Date.parse(s)), {
+  message: "Fecha inválida",
+});
+
 // ── Usuarios y roles ──────────────────────────────────────────────
 export const USER_ROLES = ["admin", "tecnico", "enfermeria"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
@@ -15,8 +20,8 @@ export const userSchema = z.object({
 export type User = z.infer<typeof userSchema>;
 
 export const loginRequestSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
+  email: z.string().email().max(255),
+  password: z.string().min(6).max(128),
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
@@ -35,22 +40,22 @@ export type RiskClass = (typeof RISK_CLASS)[number];
 
 export const equipmentSchema = z.object({
   id: z.number().int(),
-  name: z.string(),
-  brand: z.string(),
-  model: z.string(),
-  serial: z.string(),
-  inventoryNo: z.string().nullable(),
-  category: z.string(),
+  name: z.string().max(200),
+  brand: z.string().max(120),
+  model: z.string().max(120),
+  serial: z.string().max(120),
+  inventoryNo: z.string().max(120).nullable(),
+  category: z.string().max(120),
   riskClass: z.enum(RISK_CLASS),
   status: z.enum(EQUIPMENT_STATUS),
-  department: z.string(),
-  location: z.string(),
-  gmdn: z.string().nullable(),
-  umdns: z.string().nullable(),
-  provider: z.string().nullable(),
-  purchaseDate: z.string().nullable(),
-  warrantyUntil: z.string().nullable(),
-  notes: z.string().nullable(),
+  department: z.string().max(120),
+  location: z.string().max(120),
+  gmdn: z.string().max(50).nullable(),
+  umdns: z.string().max(50).nullable(),
+  provider: z.string().max(120).nullable(),
+  purchaseDate: z.string().max(20).nullable(),
+  warrantyUntil: z.string().max(20).nullable(),
+  notes: z.string().max(5000).nullable(),
   createdAt: z.string(),
 });
 export type Equipment = z.infer<typeof equipmentSchema>;
@@ -89,10 +94,10 @@ export const workOrderSchema = z.object({
   status: z.enum(WORK_ORDER_STATUS),
   priority: z.enum(["alta", "media", "baja"]),
   plannedDate: z.string().nullable(),
-  assignedTo: z.string().nullable(),
-  openedBy: z.string(),
-  description: z.string(),
-  resolution: z.string().nullable(),
+  assignedTo: z.string().max(120).nullable(),
+  openedBy: z.string().max(120),
+  description: z.string().min(1).max(5000),
+  resolution: z.string().max(5000).nullable(),
   cost: z.number().nonnegative().nullable(),
   hours: z.number().nonnegative().nullable(),
   source: z.enum(["manual", "pm", "aviso"]),
@@ -148,8 +153,8 @@ export type ServiceRequest = z.infer<typeof serviceRequestSchema>;
 
 export const serviceRequestInputSchema = z.object({
   equipmentId: z.number().int(),
-  reportedBy: z.string().min(1),
-  description: z.string().min(5),
+  reportedBy: z.string().min(1).max(60),
+  description: z.string().min(5).max(2000),
 });
 export type ServiceRequestInput = z.infer<typeof serviceRequestInputSchema>;
 
@@ -275,17 +280,17 @@ export type CalibrationEvent = z.infer<typeof calibrationEventSchema>;
 
 export const calibrationRegisterSchema = z.object({
   instrumentId: z.number().int(),
-  calibratedAt: z.string(),
-  certificateNo: z.string().min(3),
+  calibratedAt: zDateString,
+  certificateNo: z.string().min(3).max(120),
   result: z.enum(["ok", "no_ok"]),
   accredited: z.boolean(),
-  labName: z.string().min(2),
+  labName: z.string().min(2).max(200),
   // ISO/IEC 17025: nº de acreditación (ENAC), incertidumbre y trazabilidad
   accreditationNo: z.string().max(80).optional().nullable(),
   uncertainty: z.string().max(80).optional().nullable(),
   traceability: z.string().max(200).optional().nullable(),
-  notes: z.string().nullable().optional(),
-  operator: z.string().min(2),
+  notes: z.string().max(2000).nullable().optional(),
+  operator: z.string().min(2).max(120),
 });
 export type CalibrationRegister = z.infer<typeof calibrationRegisterSchema>;
 
@@ -371,11 +376,11 @@ export const notificationSchema = z.object({
 export type Notification = z.infer<typeof notificationSchema>;
 
 export const smtpSettingsSchema = z.object({
-  host: z.string(),
+  host: z.string().max(255),
   port: z.coerce.number().int().min(1).max(65535),
-  user: z.string(),
-  pass: z.string(),
-  from: z.string().email(),
+  user: z.string().max(255),
+  pass: z.string().max(255),
+  from: z.string().email().max(255),
   secure: z.boolean(),
 });
 export type SmtpSettings = z.infer<typeof smtpSettingsSchema>;
@@ -631,7 +636,7 @@ export const purchaseOrderInputSchema = z.object({
   partId: z.number().int(),
   qty: z.number().int().positive(),
   unitPrice: z.number().nonnegative().nullable().optional(),
-  notes: z.string().nullable().optional(),
+  notes: z.string().max(1000).nullable().optional(),
 });
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderInputSchema>;
 
@@ -754,17 +759,17 @@ export const ncSchema = z.object({
 export type Nc = z.infer<typeof ncSchema>;
 
 export const ncInputSchema = z.object({
-  title: z.string().min(3),
-  description: z.string().min(3),
+  title: z.string().min(3).max(200),
+  description: z.string().min(3).max(5000),
   severity: z.enum(["alta", "media", "baja"]).default("media"),
   source: z.enum(NC_SOURCES).default("manual"),
   equipmentId: z.number().int().nullable().optional(),
   workOrderId: z.number().int().nullable().optional(),
-  cause: z.string().nullable().optional(),
-  action: z.string().nullable().optional(),
-  correctiveOwner: z.string().nullable().optional(),
-  correctiveDue: z.string().nullable().optional(),
-  notes: z.string().nullable().optional(),
+  cause: z.string().max(2000).nullable().optional(),
+  action: z.string().max(2000).nullable().optional(),
+  correctiveOwner: z.string().max(120).nullable().optional(),
+  correctiveDue: z.string().max(20).nullable().optional(),
+  notes: z.string().max(5000).nullable().optional(),
 });
 export type NcInput = z.infer<typeof ncInputSchema>;
 

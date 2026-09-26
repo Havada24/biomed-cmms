@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
@@ -48,19 +48,24 @@ export async function workOrderRoutes(app: FastifyInstance) {
     if (q.type) conds.push(eq(workOrders.type, q.type as never));
     if (q.equipmentId) conds.push(eq(workOrders.equipmentId, q.equipmentId));
     if (q.q) {
-      const p = `%${q.q.toLowerCase()}%`;
+      const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       conds.push(
         or(
-          like(sql`lower(${equipment.name})`, p),
-          like(sql`lower(${equipment.inventoryNo})`, p),
-          like(sql`lower(${workOrders.description})`, p),
-          like(sql`lower(${workOrders.resolution})`, p)
+          sql`lower(${equipment.name}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${equipment.inventoryNo}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${workOrders.description}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${workOrders.resolution}) LIKE ${p} ESCAPE '\\'`
         )!
       );
     }
 
     const filtered = conds.length ? base.where(and(...conds)) : base;
-    const total = filtered.all().length;
+    // Total con count(*) sin materializar toda la tabla (paginación ligera)
+    const countBase = db
+      .select({ n: sql<number>`count(*)` })
+      .from(workOrders)
+      .innerJoin(equipment, eq(workOrders.equipmentId, equipment.id));
+    const total = (conds.length ? countBase.where(and(...conds)) : countBase).get()?.n ?? 0;
     const rows = filtered
       .orderBy(desc(workOrders.createdAt))
       .limit(q.pageSize)
@@ -167,8 +172,16 @@ export async function workOrderRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: "La OT ya está cerrada" });
     }
 
-    // Guardar checklist individualmente (con mutación simple por fila)
+    // Guardar checklist individualmente, pero solo pasos que pertenezcan a ESTA OT
     if (body.data.checks) {
+      const mine = new Set(
+        db.select({ id: woChecklistItems.id }).from(woChecklistItems).where(eq(woChecklistItems.workOrderId, id)).all().map((c) => c.id)
+      );
+      for (const c of body.data.checks) {
+        if (!mine.has(c.id)) {
+          return reply.code(400).send({ error: "Checklist inválido: algún paso no pertenece a esta OT" });
+        }
+      }
       for (const c of body.data.checks) {
         db.update(woChecklistItems)
           .set({ done: c.done, note: c.note ?? null })
@@ -308,11 +321,16 @@ export async function workOrderRoutes(app: FastifyInstance) {
     return { ok: true, completadas: okIds, errores: errors };
   });
 
-  // Cancelar OT
+  // Cancelar OT (no permite pisar una OT ya firmada o cancelada)
   app.post("/api/work-orders/:id/cancel", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
-    const body = z.object({ reason: z.string().min(1) }).safeParse(req.body);
+    const body = z.object({ reason: z.string().min(1).max(1000) }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Motivo de cancelación requerido" });
+    const existing = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
+    if (!existing) return reply.code(404).send({ error: "OT no encontrada" });
+    if (existing.status === "completada" || existing.status === "cancelada") {
+      return reply.code(409).send({ error: "La OT ya está cerrada" });
+    }
     const row = db
       .update(workOrders)
       .set({ status: "cancelada", resolution: body.data.reason, closedAt: now() })

@@ -23,18 +23,19 @@ export async function auditRoutes(app: FastifyInstance) {
     if (q.entityType) conds.push(eq(auditLog.entityType, q.entityType));
     if (q.entityId) conds.push(eq(auditLog.entityId, q.entityId));
     if (q.q) {
-      const p = `%${q.q.toLowerCase()}%`;
+      const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       conds.push(
         or(
-          like(sql`lower(${auditLog.actor})`, p),
-          like(sql`lower(${auditLog.action})`, p),
-          like(sql`lower(${auditLog.details})`, p)
+          sql`lower(${auditLog.actor}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${auditLog.action}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${auditLog.details}) LIKE ${p} ESCAPE '\\'`
         )!
       );
     }
 
     const filtered = conds.length ? base.where(and(...conds)) : base;
-    const total = filtered.all().length;
+    const countBase = db.select({ n: sql<number>`count(*)` }).from(auditLog);
+    const total = (conds.length ? countBase.where(and(...conds)) : countBase).get()?.n ?? 0;
     const items = filtered
       .orderBy(desc(auditLog.createdAt))
       .limit(q.pageSize)

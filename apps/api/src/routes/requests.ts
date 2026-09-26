@@ -24,13 +24,14 @@ export async function requestRoutes(app: FastifyInstance) {
     return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   });
 
-  // Crear aviso (cualquier usuario autenticado)
+  // Crear aviso (cualquier usuario autenticado). reportedBy SIEMPRE del actor
+  // autenticado (no se confía en el cliente): evita suplantación en el listado.
   app.post("/api/requests", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async (req, reply) => {
     const body = serviceRequestInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
-    const row = db.insert(serviceRequests).values({ ...body.data, status: "abierto", createdAt: now() }).returning().get();
+    const row = db.insert(serviceRequests).values({ ...body.data, reportedBy: req.authUser!.name, status: "abierto", createdAt: now() }).returning().get();
     await notifyRecipients(
       "aviso",
       `Nuevo aviso de avería: ${eqRow.name}`,

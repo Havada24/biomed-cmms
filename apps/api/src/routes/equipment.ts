@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq, like, ne, or, sql } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now, addDays } from "../db/client.ts";
 import { equipment, workOrders, testResults, serviceRequests, pmSchedules } from "../db/schema.ts";
@@ -15,20 +15,22 @@ export async function equipmentRoutes(app: FastifyInstance) {
       department: z.string().optional(),
       status: z.string().optional(),
       riskClass: z.string().optional(),
-      includeBaja: z.coerce.boolean().optional(),
+      // "false" permanece false en vez de pasar a true (z.coerce.boolean)
+      includeBaja: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
     }).parse(req.query);
 
     const conds = [];
     if (!q.includeBaja) conds.push(ne(equipment.status, "baja"));
     if (q.q) {
-      const p = `%${q.q.toLowerCase()}%`;
+      // Escapa comodines SQL (% y _) para que la búsqueda sea literal
+      const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       conds.push(
         or(
-          like(sql`lower(${equipment.name})`, p),
-          like(sql`lower(${equipment.brand})`, p),
-          like(sql`lower(${equipment.model})`, p),
-          like(sql`lower(${equipment.serial})`, p),
-          like(sql`lower(${equipment.inventoryNo})`, p)
+          sql`lower(${equipment.name}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${equipment.brand}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${equipment.model}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${equipment.serial}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${equipment.inventoryNo}) LIKE ${p} ESCAPE '\\'`
         )!
       );
     }

@@ -307,3 +307,111 @@ describe("seguridad · tanda 8a (uploads y aviso público)", () => {
     expect(r11.statusCode).toBe(429);
   });
 });
+
+describe("seguridad · tanda 8b (autorización y validación)", () => {
+  let wo1Id = 0;
+  let wo2CheckId = 0;
+
+  it("PATCH /api/users con body vacío → 400", async () => {
+    const res = await app.inject({ method: "PATCH", url: `/api/users/${adminId}`, headers: { authorization: `Bearer ${token}` }, payload: {} });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("admin no puede cambiar su propio rol", async () => {
+    const res = await app.inject({
+      method: "PATCH",
+      url: `/api/users/${adminId}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { role: "tecnico" },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("complete de OT no acepta checklist de otra OT (IDOR)", async () => {
+    const mkWo = async (desc: string) => {
+      const r = await app.inject({ method: "POST", url: "/api/work-orders", headers: { authorization: `Bearer ${token}` }, payload: { equipmentId: equipId, type: "correctiva", description: desc, source: "manual", assignedTo: null, resolution: null, cost: null, hours: null } });
+      expect(r.statusCode).toBe(201);
+      return r.json().id as number;
+    };
+    const wo1 = await mkWo("OT-A 8b");
+    const wo2 = await mkWo("OT-B 8b");
+    const ch2 = await app.inject({ method: "POST", url: `/api/work-orders/${wo2}/checks`, headers: { authorization: `Bearer ${token}` }, payload: { label: "paso de OT-B" } });
+    expect(ch2.statusCode).toBe(201);
+    wo2CheckId = ch2.json().id as number;
+    wo1Id = wo1;
+
+    const bad = await app.inject({
+      method: "POST",
+      url: `/api/work-orders/${wo1}/complete`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { resolution: "OK", signedBy: "Tester", signatureUrl: "data:image/png;base64,SGVsbG8=", checks: [{ id: wo2CheckId, done: true }] },
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it("cancelar una OT ya completada → 409", async () => {
+    const comp = await app.inject({
+      method: "POST",
+      url: `/api/work-orders/${wo1Id}/complete`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { resolution: "Sin incidencias", signedBy: "Tester", signatureUrl: "data:image/png;base64,SGVsbG8=" },
+    });
+    expect(comp.statusCode).toBe(200);
+    const cancel = await app.inject({ method: "POST", url: `/api/work-orders/${wo1Id}/cancel`, headers: { authorization: `Bearer ${token}` }, payload: { reason: "no era" } });
+    expect(cancel.statusCode).toBe(409);
+  });
+
+  it("aviso público rechaza reportedBy de más de 60 caracteres", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/public/aviso",
+      remoteAddress: ip(62),
+      payload: { equipmentId: 99999, reportedBy: "x".repeat(80), description: "Test límite longitud" },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("CORS no refleja orígenes arbitrarios", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/health", headers: { origin: "https://evil.example" } });
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+    const local = await app.inject({ method: "GET", url: "/api/health", headers: { origin: "http://localhost:5173" } });
+    expect(local.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+  });
+
+  it("SMTP: la contraseña viaja enmascarada en GET y PUT y se conserva al reenviarla", async () => {
+    const smtp = { host: "smtp.example.com", port: 587, user: "u", pass: "secreto123", from: "a@example.com", secure: false };
+    const put = await app.inject({ method: "PUT", url: "/api/settings", headers: { authorization: `Bearer ${token}` }, payload: { smtp } });
+    expect(put.statusCode).toBe(200);
+    expect(put.json().smtp.pass).toBe("********");
+    const get = await app.inject({ method: "GET", url: "/api/settings", headers: { authorization: `Bearer ${token}` } });
+    expect(get.statusCode).toBe(200);
+    expect(get.json().smtp.pass).toBe("********");
+    const put2 = await app.inject({ method: "PUT", url: "/api/settings", headers: { authorization: `Bearer ${token}` }, payload: { smtp: { ...smtp, pass: "********" } } });
+    expect(put2.statusCode).toBe(200);
+    expect(put2.json().smtp.pass).toBe("********");
+  });
+
+  it("enfermeria no puede descargar adjuntos de órdenes de trabajo", async () => {
+    // Crear una usuaria de enfermería y obtener token
+    const hash = await bcrypt.hash("nurse123", 4);
+    db.insert(users).values({ name: "Enf Test", email: "enf8b@test.local", passwordHash: hash, role: "enfermeria", active: true, createdAt: new Date().toISOString() }).run();
+    const login = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(63), payload: { email: "enf8b@test.local", password: "nurse123" } });
+    const tokenN = login.json().token as string;
+
+    // Subir adjunto de tipo work_order (solo admin/tecnico)
+    const upReq = multipart({ entityType: "work_order", entityId: String(wo1Id) }, { name: "doc.png", mime: "image/png", data: VALID_PNG });
+    const up = await app.inject({
+      method: "POST",
+      url: "/api/attachments",
+      headers: { authorization: `Bearer ${token}`, "content-type": upReq.contentType },
+      payload: upReq.body,
+    });
+    expect(up.statusCode).toBe(201);
+    const url = up.json().url as string;
+
+    const asNurse = await app.inject({ method: "GET", url, headers: { authorization: `Bearer ${tokenN}` } });
+    expect(asNurse.statusCode).toBe(403);
+    const asAdmin = await app.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } });
+    expect(asAdmin.statusCode).toBe(200);
+  });
+});

@@ -11,7 +11,7 @@ import { notifyInApp } from "../lib/notify.ts";
 export async function partRoutes(app: FastifyInstance) {
   // Listado de repuestos con stock y alerta de mínimo
   app.get("/api/parts", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
-    const q = z.object({ low: z.coerce.boolean().optional() }).parse(req.query);
+    const q = z.object({ low: z.enum(["true", "false"]).transform((v) => v === "true").optional() }).parse(req.query);
     const rows = db.select().from(parts).all();
     const mapped = rows.map((r) => ({ ...r, lowStock: r.stock <= r.minStock }));
     return mapped

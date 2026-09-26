@@ -82,18 +82,15 @@ export default function Requests() {
 
 function CreateForm({ equipment, defEq, onDone }: { equipment: Equipment[]; defEq: number | null; onDone: (body: unknown) => void }) {
   const [equipmentId, setEquipmentId] = useState(defEq && equipment.some((e) => e.id === defEq) ? defEq : equipment[0]?.id ?? 0);
-  const [reportedBy, setReportedBy] = useState("");
   const [description, setDescription] = useState("");
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onDone({ equipmentId, reportedBy, description }); }} className="space-y-4">
+    <form onSubmit={(e) => { e.preventDefault(); onDone({ equipmentId, description }); }} className="space-y-4">
       <Field label="Equipo" required>
         <select className={inputCls} value={equipmentId} onChange={(e) => setEquipmentId(Number(e.target.value))}>
           {equipment.map((e) => <option key={e.id} value={e.id}>{e.name} — {e.department}</option>)}
         </select>
       </Field>
-      <Field label="Nombre de quien reporta" required>
-        <input className={inputCls} value={reportedBy} onChange={(e) => setReportedBy(e.target.value)} />
-      </Field>
+      <p className="text-xs text-slate-500">Se registrará como reportado por tu usuario de sesión.</p>
       <Field label="Descripción de la incidencia" required>
         <textarea className={inputCls} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>

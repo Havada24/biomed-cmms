@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import { db, now, addDays } from "./client.ts";
 import {
   users,
@@ -291,10 +292,12 @@ async function seed() {
   console.log("🛒 2 pedidos de compra sembrados");
 
   // ── Enlace de auditoría externa demo (caduca en 30 días) ─────────
+  // Token aleatorio (imposible de adivinar como el anterior 'demo-auditor-2026')
+  const shareToken = `demo-${randomBytes(6).toString("hex")}`;
   db.insert(shareLinks).values([
-    { token: "demo-auditor-2026", label: "Auditoría externa demo", expiresAt: addDays(t, 30), createdAt: t, createdBy: "Ana Admin" },
+    { token: shareToken, label: "Auditoría externa demo", expiresAt: addDays(t, 30), createdAt: t, createdBy: "Ana Admin" },
   ]).run();
-  console.log("🔗 1 enlace de auditoría sembrado");
+  console.log(`🔗 1 enlace de auditoría sembrado (token: ${shareToken}); compártelo por certificados → "Compartir enlace"`);
 
   // ── Log de auditoría demo ────────────────────────────────────────
   db.insert(auditLog).values([

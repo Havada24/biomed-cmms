@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq, gte, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { equipment, nonConformities, testResults } from "../db/schema.ts";
@@ -72,19 +72,24 @@ export async function testRoutes(app: FastifyInstance) {
     const conds = [];
     if (q.equipmentId) conds.push(eq(testResults.equipmentId, q.equipmentId));
     if (q.q) {
-      const p = `%${q.q.toLowerCase()}%`;
+      const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       conds.push(
         or(
-          like(sql`lower(${equipment.name})`, p),
-          like(sql`lower(${equipment.inventoryNo})`, p),
-          like(sql`lower(${testResults.method})`, p),
-          like(sql`lower(${testResults.operator})`, p)
+          sql`lower(${equipment.name}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${equipment.inventoryNo}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${testResults.method}) LIKE ${p} ESCAPE '\\'`,
+          sql`lower(${testResults.operator}) LIKE ${p} ESCAPE '\\'`
         )!
       );
     }
 
     const filtered = conds.length ? base.where(and(...conds)) : base;
-    const total = filtered.all().length;
+    // Total con count(*) sin materializar la tabla entera
+    const countBase = db
+      .select({ n: sql<number>`count(*)` })
+      .from(testResults)
+      .innerJoin(equipment, eq(testResults.equipmentId, equipment.id));
+    const total = (conds.length ? countBase.where(and(...conds)) : countBase).get()?.n ?? 0;
     const items = filtered
       .orderBy(desc(testResults.testedAt))
       .limit(q.pageSize)

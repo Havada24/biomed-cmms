@@ -2,17 +2,21 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { notifications } from "../db/schema.ts";
-import { smtpSettingsSchema, centerSettingsSchema } from "@biomed/shared";
+import { smtpSettingsSchema, centerSettingsSchema, type SmtpSettings } from "@biomed/shared";
 import { getSmtpSettings, saveSmtpSettings, sendEmail } from "../lib/mailer.ts";
 import { getCenterSettings, saveCenterSettings, getFlag, setFlag, setSetting } from "../lib/settings.ts";
 import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
+/** La contraseña SMTP nunca se devuelve en claro: se enmascara en las respuestas */
+const SMTP_PASS_MASK = "********";
+const maskSmtp = (s: SmtpSettings): SmtpSettings => (s.pass ? { ...s, pass: SMTP_PASS_MASK } : s);
+
 export async function settingsRoutes(app: FastifyInstance) {
   // Configuración completa (solo admin): SMTP + centro + flags
   app.get("/api/settings", { preHandler: requireRole("admin") }, async () => {
     const smtp = await getSmtpSettings();
-    return { smtp, center: getCenterSettings(), flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) } };
+    return { smtp: maskSmtp(smtp), center: getCenterSettings(), flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) } };
   });
 
   app.put("/api/settings", { preHandler: requireRole("admin") }, async (req, reply) => {
@@ -25,7 +29,12 @@ export async function settingsRoutes(app: FastifyInstance) {
       .safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Configuración inválida", details: body.error.flatten() });
 
-    if (body.data.smtp) await saveSmtpSettings(body.data.smtp);
+    if (body.data.smtp) {
+      // Si el cliente devuelve el valor enmascarado, conserva la contraseña guardada
+      const existing = await getSmtpSettings();
+      const pass = body.data.smtp.pass === SMTP_PASS_MASK ? existing.pass : body.data.smtp.pass;
+      await saveSmtpSettings({ ...body.data.smtp, pass });
+    }
     if (body.data.center) saveCenterSettings(body.data.center);
     if (body.data.requerirChecklistCierre !== undefined) setFlag("requerir_checklist_cierre", body.data.requerirChecklistCierre);
 
@@ -34,7 +43,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     });
     return {
       ok: true,
-      smtp: await getSmtpSettings(),
+      smtp: maskSmtp(await getSmtpSettings()),
       center: getCenterSettings(),
       flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) },
     };
