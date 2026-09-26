@@ -117,6 +117,7 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 4. ✅ Esquema versionado (journal `schema_migrations`) y copias de seguridad automáticas con verificación de integridad
 5. ✅ Paginación server-side (equipos, repuestos) y client-side (contratos, calibración)
 6. ✅ Responsive móvil/tablet (drawer de navegación, tablas con scroll horizontal)
+7. ✅ Rendimiento: code-splitting por rutas (`lazy()` + `Suspense`); la carga inicial pasa de 739 kB a ~102 kB (28.9 kB gzip) y jsPDF queda aislado en su propio chunk bajo demanda
 
 ### v0.2 ✅ (completado)
 - ✅ Informes de auditoría PDF descargables (jsPDF + impresión)
