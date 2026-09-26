@@ -12,8 +12,14 @@ import {
 } from "../db/schema.ts";
 import { notifyAll } from "./notify.ts";
 import { audit } from "./audit.ts";
+import { getSetting, setSetting } from "./settings.ts";
+import { backupDatabase } from "./backup.ts";
+import path from "node:path";
 
 const DAY = 24 * 3600 * 1000;
+
+/** Intervalo entre copias de seguridad automáticas (BACKUP_INTERVAL_HOURS, por defecto 24 h). */
+const BACKUP_INTERVAL_MS = Math.max(1, Number(process.env.BACKUP_INTERVAL_HOURS ?? 24)) * 3600 * 1000;
 
 /** Evita duplicados: ¿existe ya una notificación del mismo tipo/título en la ventana? */
 function recentNotification(type: string, title: string, withinMs: number): boolean {
@@ -122,7 +128,30 @@ function runCalibrationDue(): void {
   }
 }
 
-/** Ejecuta todas las tareas programadas (PM, contratos, repuestos, calibraciones). */
+/**
+ * Copia de seguridad automática programada (retiene 7 días y verifica la
+ * integridad de cada copia). El gatillo es temporal: no vuelve a ejecutarse
+ * hasta que pase BACKUP_INTERVAL_HOURS desde la última copia registrada en
+ * app_settings (clave backup_last_automatic).
+ */
+async function runAutomaticBackup(): Promise<void> {
+  const last = getSetting("backup_last_automatic");
+  if (last && Date.now() - new Date(last).getTime() < BACKUP_INTERVAL_MS) return;
+  try {
+    const result = await backupDatabase();
+    setSetting("backup_last_automatic", new Date().toISOString());
+    audit("Sistema", "backup_bd_automatico", "system", null, {
+      file: path.basename(result.path),
+      size: result.size,
+      integrity: result.integrity,
+    });
+    console.log(`[scheduler] Copia de seguridad automática creada: ${path.basename(result.path)} (${(result.size / 1024 / 1024).toFixed(2)} MB, integridad ${result.integrity})`);
+  } catch (err) {
+    console.error("[scheduler] Falló el backup automático de la BD:", err);
+  }
+}
+
+/** Ejecuta todas las tareas programadas (PM, contratos, repuestos, calibraciones, backup). */
 export function runScheduledTasks(): void {
   try {
     runPmDue();
@@ -132,6 +161,7 @@ export function runScheduledTasks(): void {
   } catch (err) {
     console.error("[scheduler]", err);
   }
+  void runAutomaticBackup();
 }
 
 let started = false;

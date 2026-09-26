@@ -4,7 +4,7 @@ import { db } from "../db/client.ts";
 import { notifications } from "../db/schema.ts";
 import { smtpSettingsSchema, centerSettingsSchema, type SmtpSettings } from "@biomed/shared";
 import { getSmtpSettings, saveSmtpSettings, sendEmail } from "../lib/mailer.ts";
-import { getCenterSettings, saveCenterSettings, getFlag, setFlag, setSetting } from "../lib/settings.ts";
+import { getCenterSettings, saveCenterSettings, getFlag, setFlag, setSetting, getSetting } from "../lib/settings.ts";
 import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
@@ -16,7 +16,12 @@ export async function settingsRoutes(app: FastifyInstance) {
   // Configuración completa (solo admin): SMTP + centro + flags
   app.get("/api/settings", { preHandler: requireRole("admin") }, async () => {
     const smtp = await getSmtpSettings();
-    return { smtp: maskSmtp(smtp), center: getCenterSettings(), flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) } };
+    return {
+      smtp: maskSmtp(smtp),
+      center: getCenterSettings(),
+      flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) },
+      backup: { lastAutomatic: getSetting("backup_last_automatic") },
+    };
   });
 
   app.put("/api/settings", { preHandler: requireRole("admin") }, async (req, reply) => {
@@ -46,6 +51,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       smtp: maskSmtp(await getSmtpSettings()),
       center: getCenterSettings(),
       flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) },
+      backup: { lastAutomatic: getSetting("backup_last_automatic") },
     };
   });
 

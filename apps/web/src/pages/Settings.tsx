@@ -11,6 +11,7 @@ type SettingsResponse = {
   smtp: SmtpSettings;
   center: CenterSettings;
   flags: { requerirChecklistCierre: boolean };
+  backup?: { lastAutomatic: string | null };
 };
 
 const EMPTY_SMTP = (): SmtpSettings => ({ ...defaultSmtpSettings });
@@ -239,9 +240,15 @@ export default function Settings() {
 
         <Card title="Copia de seguridad de la base de datos" actions={<Database size={15} className="text-slate-300" />}>
           <p className="mb-4 text-xs text-slate-500">
-            Genera una copia completa de la BD SQLite con retención de 7 días (los backups antiguos se eliminan solos). Los archivos quedan
-            en <code className="rounded bg-slate-100 px-1">apps/api/data/backups/</code>.
+            Copia automática diaria (intervalo configurable con <code className="rounded bg-slate-100 px-1">BACKUP_INTERVAL_HOURS</code>) con
+            verificación de integridad y retención de 7 días. Los archivos quedan en{" "}
+            <code className="rounded bg-slate-100 px-1">apps/api/data/backups/</code>.
           </p>
+          {settings?.backup?.lastAutomatic && (
+            <p className="mb-3 text-xs text-slate-500">
+              Última copia automática: <b className="text-slate-700">{fmtDate(settings.backup.lastAutomatic)}</b>
+            </p>
+          )}
           <div className="flex items-center justify-between">
             {backupMsg && (
               <p className={`text-xs ${backupMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>{backupMsg.text}</p>
