@@ -28,4 +28,5 @@ CMD ["sh", "-c", "npm run db:push && npx tsx src/server.ts"]
 FROM nginx:1.27-alpine AS web
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY deploy/security-headers.conf /etc/nginx/conf.d/security-headers.conf
 EXPOSE 80

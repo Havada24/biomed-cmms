@@ -38,6 +38,20 @@ npm run dev          # API :4000 + Web :5173
 Usuarios demo: `admin@demo.local` / `admin123` · `tecnico@demo.local` / `tecnico123`
 (las credenciales solo se precargan en el formulario de login en **desarrollo**; en producción el formulario arranca vacío)
 
+## PWA / modo offline
+
+La web es **instalable** (manifest + iconos) y funciona **offline en modo lectura**:
+
+- **App shell precacheada**: `sw.js` + Workbox guardan el HTML, JS y CSS; la app abre sin conexión.
+- **Datos en caché**: las lecturas a `/api` usan *red primero, caché como respaldo* (NetworkFirst,
+  ventana 5 s, retención 24 h, máx. 120 entradas) — útil de campo con cobertura inestable.
+- Las **guardas (crear/editar/eliminar) requieren conexión**: fallan con el toast habitual y un
+  aviso "Sin conexión" se muestra en la cabecera.
+- Actualizaciones: `registerType: autoUpdate` — una versión nueva se activa sola en la siguiente visita.
+- El registro del SW no se activa en `npm run dev`; se prueba con `vite preview` o el despliegue.
+- Servido en producción: `sw.js`/`manifest.webmanifest`/`index.html` sin caché y `assets/*` (hasheados)
+  con caché larga e inmutable (ver `deploy/nginx.conf`).
+
 ## Verificación (tests)
 
 ```bash
@@ -98,6 +112,8 @@ docker compose up -d --build   # SPA → http://localhost:8080
 - `ALLOWED_ORIGINS=a,https://dominio` restringe CORS a una lista; sin la variable
   solo se aceptan mismo origen y orígenes `localhost`/`127.0.0.1` (dev).
 - La BD y los adjuntos persisten en el volumen `biomed-data`.
+- La SPA se sirve como **PWA**: `sw.js`/`manifest.webmanifest`/`index.html` con `Cache-Control: no-cache`
+  y `assets/*` (con hash) con caché larga e inmutable — ver `deploy/nginx.conf` y `deploy/security-headers.conf`.
 - Los backups viven dentro de `data/backups/` del volumen; para restaurar:
 
   ```bash
@@ -110,8 +126,8 @@ docker compose up -d --build   # SPA → http://localhost:8080
 
 **MVP completado** y vuelta de calidad aplicada: calibración ISO/IEC 17025, calidad ISO 9001 (NCs),
 contratos y garantías, stock de repuestos, informes PDF y libro de certificados, paginación en
-listados, interfaz responsive, esquemas versionados y copias de seguridad automáticas con
-verificación de integridad.
+listados, interfaz responsive, esquemas versionados, copias de seguridad automáticas con
+verificación de integridad y **PWA instalable con modo offline** (app shell + lecturas en caché).
 
-Pendiente del roadmap: **v0.2** → PWA offline; **v0.3** → multi-centro, API pública/webhooks, ERP.
+Pendiente del roadmap: **v0.3** → multi-centro, API pública/webhooks, ERP.
 Detalle con estado por módulo en `docs/ESPECIFICACION.md`.

@@ -97,6 +97,7 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 | PDF | jsPDF (certificados) + vistas de impresión CSS (informes) |
 | Validación | Zod en `packages/shared` (contratos compartidos FE/API) |
 | Testing/CI | Vitest (API, BD aislada por worker) + GitHub Actions (jobs API y Web) |
+| PWA | vite-plugin-pwa + Workbox (precache del shell, NetworkFirst para lecturas `/api`) |
 | Extras | QR (react-qr-code), Nodemailer (SMTP), rate-limit, helmet + CSP |
 
 ## 5. Roadmap (estado 2026-09)
@@ -117,10 +118,12 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 5. ✅ Paginación server-side (equipos, repuestos) y client-side (contratos, calibración)
 6. ✅ Responsive móvil/tablet (drawer de navegación, tablas con scroll horizontal)
 
-### v0.2 🚧 (en curso)
+### v0.2 ✅ (completado)
 - ✅ Informes de auditoría PDF descargables (jsPDF + impresión)
 - ✅ Módulo de calibración (ISO/IEC 17025) con certificados
-- ☐ App móvil PWA offline (service worker + manifest) — primer pendiente de esta fase
+- ✅ App móvil PWA offline: manifest + iconos (instalable), service worker con precache del shell
+  y caché NetworkFirst de lecturas `/api` (red primero), aviso "Sin conexión", actualización
+  automática (`registerType: autoUpdate`) y caché correcta en nginx (sw sin caché, assets immutables)
 
 ### v0.3 (mercado) ☐ planificado
 - ☐ Multi-centro / multi-tenant

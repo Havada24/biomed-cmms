@@ -10,6 +10,7 @@ import { useTheme } from "../theme";
 import { useToast } from "./Toast";
 import AlertStrip from "./AlertStrip";
 import NotificationBell from "./NotificationBell";
+import OfflineBanner from "./OfflineBanner";
 
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -149,6 +150,7 @@ export default function Layout() {
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-x-hidden">
+        <OfflineBanner />
         <AlertStrip />
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
