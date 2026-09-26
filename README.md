@@ -1,5 +1,7 @@
 # 🏥 Biomed CMMS
 
+[![CI](https://github.com/Havada24/biomed-cmms/actions/workflows/ci.yml/badge.svg)](https://github.com/Havada24/biomed-cmms/actions/workflows/ci.yml)
+
 Sistema de gestión del mantenimiento de **equipos electromédicos** (CMMS/GMAO) para
 departamentos de electromedicina, al nivel de los productos del mercado y orientado
 a la normativa española.
@@ -36,19 +38,28 @@ npm run dev          # API :4000 + Web :5173
 Usuarios demo: `admin@demo.local` / `admin123` · `tecnico@demo.local` / `tecnico123`
 (las credenciales solo se precargan en el formulario de login en **desarrollo**; en producción el formulario arranca vacío)
 
-## Verificación (smoke tests)
+## Verificación (tests)
 
 ```bash
-npm test               # suite vitest del API (BD aislada en /tmp, sin tocar la real)
+npm test               # suite vitest del API: 41 tests (BD aislada en /tmp, sin tocar la real)
+npm run typecheck      # typecheck API + Web
 ```
 
-Cubre: health, login (éxito/fallo/rate-limit 10/min → 429), acceso protegido,
-bucle **IEC 62353 → NC automática + equipo averiado**, cierre de NC con eficacia
-(ISO 9001), cambio y reset de contraseña (con **revocación de tokens**),
-subida de adjuntos (rechazo de `.html`, magic bytes, descarga forzada),
-aviso público QR (respuesta uniforme 201 sin oráculo de inventario, rate-limit),
-IDOR de checklist de OTs, cancelación de OTs cerradas, reglas de último admin,
-CORS por allowlist, SMTP enmascarado y scope de accesos a adjuntos por entidad.
+Cubre dos suites:
+
+- **Smoke (23):** health, login (éxito/fallo/rate-limit 10/min → 429), acceso protegido,
+  bucle **IEC 62353 → NC automática + equipo averiado**, cierre de NC con eficacia
+  (ISO 9001), cambio y reset de contraseña (con **revocación de tokens**),
+  subida de adjuntos (rechazo de `.html`, magic bytes, descarga forzada),
+  aviso público QR (respuesta uniforme 201 sin oráculo de inventario, rate-limit),
+  IDOR de checklist de OTs, cancelación de OTs cerradas, reglas de último admin,
+  CORS por allowlist, SMTP enmascarado y scope de accesos a adjuntos por entidad.
+- **Módulos (18):** inventario (filtros/riesgo/QR), paginación y ordenación de
+  equipos/repuestos (`Paged`, `lowTotal`), repuestos (uso/reposición/pedidos),
+  contratos, calibración, backups automáticos (integridad + rotación) y
+  journal de migraciones (`schema_migrations`).
+
+CI en GitHub Actions: job **API** (typecheck + tests) y job **Web** (typecheck + build SPA).
 
 ## Copias de seguridad
 
@@ -58,6 +69,11 @@ npm run db:restore     # restaura la copia más reciente (pide confirmación)
 npm run db:restore -- --file biomed-2026-09-24-20-43-00.db
 npm run db:restore -- --yes   # sin confirmación (scripts/cron)
 ```
+
+Además, el servidor ejecuta **copias automáticas programadas** (scheduler interno, intervalo
+configurable con `BACKUP_INTERVAL_HOURS`, por defecto 24 h) con **verificación de integridad**
+por copia y retención de 7 días. El estado de la última copia automática se ve en
+*Configuración → Copia de seguridad*.
 
 Cron de ejemplo (RD 1616/2009 · conservación de registros):
 
@@ -92,4 +108,10 @@ docker compose up -d --build   # SPA → http://localhost:8080
 
 ## Estado
 
-MVP en desarrollo — ver `docs/ESPECIFICACION.md` para el roadmap.
+**MVP completado** y vuelta de calidad aplicada: calibración ISO/IEC 17025, calidad ISO 9001 (NCs),
+contratos y garantías, stock de repuestos, informes PDF y libro de certificados, paginación en
+listados, interfaz responsive, esquemas versionados y copias de seguridad automáticas con
+verificación de integridad.
+
+Pendiente del roadmap: **v0.2** → PWA offline; **v0.3** → multi-centro, API pública/webhooks, ERP.
+Detalle con estado por módulo en `docs/ESPECIFICACION.md`.

@@ -26,44 +26,65 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 
 ## 3. Módulos
 
-### 3.1 Inventario de equipos
+> Estado por módulo: ✅ implementado · 🚧 en desarrollo · ☐ planificado.
+
+### 3.1 Inventario de equipos ✅
 - Ficha completa: nombre, marca, modelo, nº serie, categoría, clase de riesgo, ubicación, servicio,
   fecha adquisición, garantía, proveedor, nº de inventario, nomenclatura **GMDN/UMDNS (ECRI)**.
 - Estado: `operativo`, `averiado`, `en mantenimiento`, `fuera de servicio`, `baja`.
-- Búsqueda y filtros por todo campo + escaneo QR.
-- **Etiqueta QR** descargable por equipo (PDF imprimible).
+- Búsqueda, filtros y paginación/ordenación server-side + **etiqueta QR** descargable por equipo (PDF imprimible).
+- **Import/export CSV** del parque (con validación en lote y camino de error).
 
-### 3.2 Mantenimiento preventivo (PM)
+### 3.2 Mantenimiento preventivo (PM) ✅
 - Plantilla de PM por tipo de equipo (lista de comprobaciones: seguridad eléctrica, funcionales, visual).
 - Programación por periodicidad (días) o por riesgo.
 - Generación automática de órdenes de trabajo al vencer.
-- Semaforización: al día / próximo / vencido (con % de cumplimiento).
+- Semaforización: al día / próximo / vencido (con % de cumplimiento) y calendario PM.
 - **Riesgo del equipo** (alto/medio/bajo) ajusta frecuencia, según RD 1616/2009.
 
-### 3.3 Órdenes de trabajo
+### 3.3 Órdenes de trabajo ✅
 - Tipos: `preventiva`, `correctiva`, `inspeccion`, `instalacion`, `retirada`.
 - Prioridades y estados: `pendiente`, `asignada`, `en curso`, `en espera de pieza`, `completada`, `cancelada`.
-- Historial completo, costes (piezas + horas), firmas digitales.
+- Historial completo, costes (piezas + horas), firmas digitales, checklist por plantilla y adjuntos.
 - KPIs: **MTBF**, **MTTR**, % PM cumplido.
+- **Import/export CSV** de órdenes y etiqueta imprimible de OT.
 
-### 3.4 Avisos de avería (portal enfermería)
-- Formulario público por QR: equipo + incidencia descriptiva.
+### 3.4 Avisos de avería (portal enfermería) ✅
+- Formulario público por QR: equipo + incidencia descriptiva (respuesta uniforme, sin oráculo de inventario).
 - Genera OT correctiva automáticamente. Historial por equipo visible.
 
-### 3.5 Verificación de seguridad eléctrica (UNE-EN 62353)
+### 3.5 Verificación de seguridad eléctrica (UNE-EN 62353) ✅
 - Formatos de test listos: resistencia de tierra, corrientes de fuga (directa/diferencial),
-  aislamiento, potencia.
+  aislamiento, potencia (6 plantillas sembradas por defecto).
 - Resultado: `aprobado` / `no aprobado`, con valores medidos, método y fecha.
-- Importación desde analizadores (Rigel 62353+, Fluke, etc.) con **mapeo de columnas** (CSV).
-- Certificado imprimible por equipo + lote.
+- Importación desde analizadores con **mapeo de columnas** y certificado PDF por equipo.
+- **Libro de certificados** (registro anual imprimible) con paginación.
 
-### 3.6 Informes y auditoría
-- Informe de vida del equipo (todo el historial en un PDF).
-- Informe de cumplimiento del programa de mantenimiento (tipo auditoría ISO 9001).
-- Export CSV de inventario y órdenes.
+### 3.6 Informes, auditoría y trazabilidad ✅
+- Informe de vida del equipo, informe del programa de mantenimiento e informe anual RD 1616/2009 (verificaciones por servicio).
+- Registro de auditoría (quién, qué, cuándo) con filtros y paginación.
+- **Enlace compartido temporal** para auditor externo (parque, informe anual y libro de certificados).
+- Export CSV de inventario, repuestos y órdenes.
 
-### 3.7 KPIs (dashboard)
-- % cumplimiento PM, MTBF, MTTR, OTs abiertas, avisos pendientes, coste de mantenimiento por servicio.
+### 3.7 KPIs (dashboard) ✅
+- % cumplimiento PM, MTBF, MTTR, OTs abiertas, avisos pendientes, stock bajo mínimo y panel de pendientes priorizado.
+
+### 3.8 Repuestos y consumibles ✅
+- Stock con mínimo de reposición (semáforo "bajo mínimo"), coste unitario y ubicación.
+- Uso por OT y reposición por pedido de compra; historial de consumos por repuesto.
+- Paginación y ordenación server-side; alerta de stock bajo mínimo.
+
+### 3.9 Contratos y garantías ✅
+- Mantenimiento externo, garantías ampliadas y servicios técnicos.
+- Agenda de vencimientos (0-30 / 30-60 / 60-90 días y vencidos) con aviso.
+
+### 3.10 Calibración de instrumentos (ISO/IEC 17025) ✅
+- Instrumentos y patrones del servicio, estado al día / próximo / vencido.
+- Registro de eventos de calibración y **certificado PDF** por evento.
+
+### 3.11 Calidad ISO 9001 (no conformidades) ✅
+- Ciclo abrir → investigar → cerrar (con eficacia `eficaz`/`no_eficaz`).
+- Generación automática de NC desde verificaciones 62353 no aprobadas y desde OTs.
 
 ## 4. Pilas tecnológicas
 
@@ -72,31 +93,54 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 | FE | React 19 + TypeScript + Vite + Tailwind 4 + TanStack Query + React Router |
 | API | Node 22 + Fastify 5 + TypeScript + Drizzle ORM |
 | BD | SQLite (better-sqlite3) local; migrable a PostgreSQL para producción |
-| Auth | JWT + bcrypt, roles |
-| Extras | QR (react-qr-code), PDF por impresión CSS, Zod en `packages/shared` |
+| Auth | JWT + bcrypt, roles; revocación de tokens por `token_version` |
+| PDF | jsPDF (certificados) + vistas de impresión CSS (informes) |
+| Validación | Zod en `packages/shared` (contratos compartidos FE/API) |
+| Testing/CI | Vitest (API, BD aislada por worker) + GitHub Actions (jobs API y Web) |
+| Extras | QR (react-qr-code), Nodemailer (SMTP), rate-limit, helmet + CSP |
 
-## 5. Roadmap
+## 5. Roadmap (estado 2026-09)
 
-### MVP (ahora)
-1. Auth + roles
-2. Inventario + QR
-3. PM con generación de OTs
-4. Órdenes de trabajo + avisos
-5. Resultados de test + import CSV + certificado
-6. Dashboard KPIs
+### MVP ✅ (completado)
+1. ✅ Auth + roles
+2. ✅ Inventario + QR + import/export CSV
+3. ✅ PM con generación de OTs + calendario
+4. ✅ Órdenes de trabajo + avisos (portal público)
+5. ✅ Resultados de test + import CSV + certificados + libro
+6. ✅ Dashboard KPIs
 
-### v0.2
-- Informes de auditoría PDF descargables
-- App móvil PWA offline
-- Módulo de calibración (ISO/IEC 17025)
+### Vuelta de calidad ✅ (completado)
+1. ✅ Moneda RD$ en toda la interfaz
+2. ✅ Seguridad: IDOR, uploads con magic bytes, rate-limit, CORS allowlist, SMTP enmascarado, último admin, tokens revocables
+3. ✅ Calidad operativa: refactor testable (`buildApp`), suite de tests, pruebas + CI en GitHub Actions
+4. ✅ Esquema versionado (journal `schema_migrations`) y copias de seguridad automáticas con verificación de integridad
+5. ✅ Paginación server-side (equipos, repuestos) y client-side (contratos, calibración)
+6. ✅ Responsive móvil/tablet (drawer de navegación, tablas con scroll horizontal)
 
-### v0.3 (mercado)
-- Multi-centro / multi-tenant
-- API pública + webhooks
-- Integración con ERP/historia clínica
-- Modelo SaaS con self-host free
+### v0.2 🚧 (en curso)
+- ✅ Informes de auditoría PDF descargables (jsPDF + impresión)
+- ✅ Módulo de calibración (ISO/IEC 17025) con certificados
+- ☐ App móvil PWA offline (service worker + manifest) — primer pendiente de esta fase
+
+### v0.3 (mercado) ☐ planificado
+- ☐ Multi-centro / multi-tenant
+- ☐ API pública + webhooks
+- ☐ Integración con ERP/historia clínica
+- ☐ Modelo SaaS con self-host free
 
 ## 6. Modelo de datos (resumen)
 
-`users`, `equipment`, `pm_templates`, `pm_schedules`, `work_orders`, `service_requests`,
-`test_results`, `audit_log` — ver `apps/api/src/db/schema.ts`.
+Núcleo: `users`, `equipment`, `work_orders`, `wo_checklist_items`, `service_requests`,
+`pm_schedules`, `test_results`, `audit_log`, `notifications`.
+
+Módulos añadidos:
+
+- **Verificación 62353:** `test_templates` (+ checks), `certificates`
+- **Repuestos/stock:** `parts`, `part_usages`, `purchase_orders`
+- **Contratos:** `contracts`
+- **Calibración:** `calibration_instruments`, `calibration_events`
+- **Calidad:** `non_conformities`
+- **Operativos:** `attachments`, `share_links`, `app_settings`,
+  `schema_migrations` (journal de migraciones, creado por `migrate.ts`)
+
+Ver `apps/api/src/db/schema.ts`; las migraciones versionadas viven en `apps/api/src/db/migrate.ts`.
