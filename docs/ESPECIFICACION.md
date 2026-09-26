@@ -97,7 +97,7 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 | PDF | jsPDF (certificados) + vistas de impresión CSS (informes) |
 | Validación | Zod en `packages/shared` (contratos compartidos FE/API) |
 | Testing/CI | Vitest (API, BD aislada por worker) + GitHub Actions (jobs API y Web) |
-| PWA | vite-plugin-pwa + Workbox (precache del shell, NetworkFirst para lecturas `/api`) |
+| PWA | vite-plugin-pwa + Workbox (precache del shell, NetworkFirst para lecturas `/api`) + Web Push (web-push, suscripciones `push_subscriptions`) |
 | Extras | QR (react-qr-code + lector jsQR con cámara), Nodemailer (SMTP), rate-limit, helmet + CSP |
 
 ## 5. Roadmap (estado 2026-09)
@@ -126,6 +126,10 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 - ✅ App móvil PWA offline: manifest + iconos (instalable), service worker con precache del shell
   y caché NetworkFirst de lecturas `/api` (red primero), aviso "Sin conexión", actualización
   automática (`registerType: autoUpdate`) y caché correcta en nginx (sw sin caché, assets immutables)
+- ✅ Notificaciones push (Web Push): toggle "Activar notificaciones" en el menú lateral; al crearse un
+  aviso de avería o asignarse una OT se notifica al técnico/admin aunque la app esté cerrada.
+  SW con `push`/`notificationclick` (inyectado con `injectManifest`). VAPID opcional (`.env`); sin él,
+  el toggle se oculta y no se envía nada sin romper nada.
 
 ### v0.3 (mercado) ☐ planificado
 - ☐ Multi-centro / multi-tenant
@@ -146,6 +150,6 @@ Módulos añadidos:
 - **Calibración:** `calibration_instruments`, `calibration_events`
 - **Calidad:** `non_conformities`
 - **Operativos:** `attachments`, `share_links`, `app_settings`,
-  `schema_migrations` (journal de migraciones, creado por `migrate.ts`)
+  `push_subscriptions` (Web Push por usuario), `schema_migrations` (journal de migraciones, creado por `migrate.ts`)
 
 Ver `apps/api/src/db/schema.ts`; las migraciones versionadas viven en `apps/api/src/db/migrate.ts`.

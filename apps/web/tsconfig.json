@@ -14,5 +14,6 @@
     "types": ["vite/client"],
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/pwa"]
 }

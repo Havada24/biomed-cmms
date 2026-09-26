@@ -6,6 +6,7 @@ import { equipment, serviceRequests, workOrders } from "../db/schema.ts";
 import { serviceRequestInputSchema } from "@biomed/shared";
 import { requireRole } from "../auth.ts";
 import { notifyRecipients } from "../lib/mailer.ts";
+import { sendPushToRoles } from "../lib/push.ts";
 import { audit } from "../lib/audit.ts";
 
 export async function requestRoutes(app: FastifyInstance) {
@@ -38,6 +39,11 @@ export async function requestRoutes(app: FastifyInstance) {
       `Equipo: ${eqRow.name} (${eqRow.brand} ${eqRow.model} · ${eqRow.department})\n\n${row.description}\n\nNotificado por: ${row.reportedBy}`,
       ["tecnico", "admin"]
     );
+    void sendPushToRoles(["tecnico", "admin"], {
+      title: "Nuevo aviso de avería",
+      body: `${eqRow.name} (${eqRow.department})\n${row.description}`,
+      url: "/avisos",
+    });
     audit(req.authUser!.name, "aviso_creado", "request", row.id, { equipmentId: row.equipmentId });
     return reply.code(201).send(row);
   });
@@ -66,6 +72,11 @@ export async function requestRoutes(app: FastifyInstance) {
           `Equipo: ${eqRow.name} (${eqRow.brand} ${eqRow.model} · ${eqRow.department})\n\n${row.description}\n\nNotificado por: ${row.reportedBy}`,
           ["tecnico", "admin"]
         );
+        void sendPushToRoles(["tecnico", "admin"], {
+          title: "Nuevo aviso de avería (QR)",
+          body: `${eqRow.name} (${eqRow.department})\n${row.description}`,
+          url: "/avisos",
+        });
         audit("Sistema", "aviso_publico", "request", row.id, { equipmentId: row.equipmentId, ip: req.ip });
       }
       return reply.code(201).send({ ok: true, message: "Aviso registrado" });

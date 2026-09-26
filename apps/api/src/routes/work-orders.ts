@@ -8,6 +8,7 @@ import { workOrderInputSchema, WORK_ORDER_STATUS } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { getFlag } from "../lib/settings.ts";
+import { sendPushToAssignees } from "../lib/push.ts";
 
 const woColumns = {
   id: workOrders.id,
@@ -99,6 +100,13 @@ export async function workOrderRoutes(app: FastifyInstance) {
     }
 
     audit(req.authUser!.name, "ot_creada", "work_order", row.id, { equipmentId: row.equipmentId, type: row.type });
+    if (row.assignedTo) {
+      void sendPushToAssignees(row.assignedTo, {
+        title: `Nueva OT #${row.id} asignada`,
+        body: `${eqRow.name} · ${row.type} · prioridad ${row.priority}`,
+        url: "/ordenes",
+      });
+    }
     return reply.code(201).send(row);
   });
 
@@ -128,6 +136,14 @@ export async function workOrderRoutes(app: FastifyInstance) {
 
     if (body.data.status || body.data.assignedTo !== undefined) {
       audit(req.authUser!.name, "ot_actualizada", "work_order", id, body.data);
+    }
+    // Si se acaba de asignar, aviso push al técnico
+    if (body.data.assignedTo && !existing.assignedTo) {
+      void sendPushToAssignees(body.data.assignedTo, {
+        title: `OT #${id} asignada`,
+        body: `Equipo #${existing.equipmentId} · ${existing.type}`,
+        url: "/ordenes",
+      });
     }
     return row;
   });

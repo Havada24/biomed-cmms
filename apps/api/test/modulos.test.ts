@@ -21,7 +21,8 @@ import type { FastifyInstance } from "fastify";
 
 import { buildApp } from "../src/app.ts";
 import { db } from "../src/db/client.ts";
-import { users } from "../src/db/schema.ts";
+import { users, pushSubscriptions } from "../src/db/schema.ts";
+import { eq } from "drizzle-orm";
 import { verifyBackup } from "../src/lib/backup.ts";
 import { getAppliedVersions, runMigrations } from "../src/db/migrate.ts";
 
@@ -267,5 +268,37 @@ describe("copias de seguridad y migraciones", () => {
     const run = runMigrations();
     expect(run).toHaveLength(0); // nada que aplicar
     expect(getAppliedVersions().size).toBe(before);
+  });
+});
+
+describe("notificaciones push", () => {
+  const endpoint = "https://example.com/push/dev-1";
+
+  it("GET /api/push/public-key devuelve la clave pública o null sin VAPID", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/push/public-key" });
+    expect(res.statusCode).toBe(200);
+    const { key } = res.json() as { key: string | null };
+    expect(key === null || key.length > 10).toBe(true);
+  });
+
+  it("POST /api/push/subscribe guarda la suscripción del usuario (y reemplaza por endpoint)", async () => {
+    const payload = { endpoint, keys: { p256dh: "abc".repeat(30), auth: "xyz".repeat(10) } };
+    const res = await app.inject({ method: "POST", url: "/api/push/subscribe", headers: h(), payload });
+    expect(res.statusCode).toBe(201);
+    const rows = db.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].p256dh).toBe(payload.keys.p256dh);
+  });
+
+  it("rechaza suscripciones inválidas con 400", async () => {
+    const res = await app.inject({ method: "POST", url: "/api/push/subscribe", headers: h(), payload: { endpoint: "no-url", keys: {} } });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("DELETE /api/push/subscribe elimina la suscripción", async () => {
+    const res = await app.inject({ method: "DELETE", url: "/api/push/subscribe", headers: h(), payload: { endpoint } });
+    expect(res.statusCode).toBe(200);
+    const rows = db.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).all();
+    expect(rows).toHaveLength(0);
   });
 });

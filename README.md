@@ -48,14 +48,30 @@ La web es **instalable** (manifest + iconos) y funciona **offline en modo lectur
 - Las **guardas (crear/editar/eliminar) requieren conexión**: fallan con el toast habitual y un
   aviso "Sin conexión" se muestra en la cabecera.
 - Actualizaciones: `registerType: autoUpdate` — una versión nueva se activa sola en la siguiente visita.
+- **Notificaciones push (Web Push)**: la app instalada puede suscribirse al terminal desde el menú
+  lateral ("Activar notificaciones"). Avisos nuevos de enfermería y OTs asignadas llegan como notificación
+  del navegador aunque la app no esté abierta. Requiere claves VAPID (ver abajo); sin ellas el toggle no
+  aparece y todo queda desactivado sin errores.
 - El registro del SW no se activa en `npm run dev`; se prueba con `vite preview` o el despliegue.
 - Servido en producción: `sw.js`/`manifest.webmanifest`/`index.html` sin caché y `assets/*` (hasheados)
   con caché larga e inmutable (ver `deploy/nginx.conf`).
 
+### Configurar notificaciones push (opcional)
+
+1. Genera las claves: `npx web-push generate-vapid-keys`
+2. Añádelas al `.env` junto al remitente:
+   ```
+   VAPID_SUBJECT=mailto:admin@centro.local
+   VAPID_PUBLIC_KEY=<publicKey>
+   VAPID_PRIVATE_KEY=<privateKey>
+   ```
+3. Reinicia el API (`npm run dev` o `docker compose up -d --build`). Las suscripciones se guardan en la
+   tabla `push_subscriptions` (migración 0002).
+
 ## Verificación (tests)
 
 ```bash
-npm test               # suite vitest del API: 41 tests (BD aislada en /tmp, sin tocar la real)
+npm test               # suite vitest del API: 45 tests (BD aislada en /tmp, sin tocar la real)
 npm run typecheck      # typecheck API + Web
 ```
 
@@ -68,10 +84,11 @@ Cubre dos suites:
   aviso público QR (respuesta uniforme 201 sin oráculo de inventario, rate-limit),
   IDOR de checklist de OTs, cancelación de OTs cerradas, reglas de último admin,
   CORS por allowlist, SMTP enmascarado y scope de accesos a adjuntos por entidad.
-- **Módulos (18):** inventario (filtros/riesgo/QR), paginación y ordenación de
+- **Módulos (22):** inventario (filtros/riesgo/QR), paginación y ordenación de
   equipos/repuestos (`Paged`, `lowTotal`), repuestos (uso/reposición/pedidos),
-  contratos, calibración, backups automáticos (integridad + rotación) y
-  journal de migraciones (`schema_migrations`).
+  contratos, calibración, backups automáticos (integridad + rotación),
+  journal de migraciones (`schema_migrations`) y notificaciones push
+  (clave VAPID pública, alta/baja de suscripciones y validación de la suscripción).
 
 CI en GitHub Actions: job **API** (typecheck + tests) y job **Web** (typecheck + build SPA).
 

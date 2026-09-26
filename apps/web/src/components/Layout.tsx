@@ -12,6 +12,7 @@ import AlertStrip from "./AlertStrip";
 import NotificationBell from "./NotificationBell";
 import OfflineBanner from "./OfflineBanner";
 import QrScanner from "./QrScanner";
+import PushToggle from "./PushToggle";
 
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -151,6 +152,7 @@ export default function Layout() {
           <button onClick={() => setPassOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
             <KeyRound size={16} /> Cambiar contraseña
           </button>
+          <PushToggle />
           <button onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
             <LogOut size={16} /> Cerrar sesión
           </button>

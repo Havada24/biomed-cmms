@@ -20,7 +20,15 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
-      // Sin SW en dev: la verificación offline se hace con `vite preview` (build de producción).
+      // SW personalizado (precache + NetworkFirst /api + push): se compila con
+      // injectManifest desde src/pwa/sw.ts. Sin SW en dev: la verificación
+      // offline y las notificaciones se prueban con `vite preview` (build).
+      strategies: "injectManifest",
+      srcDir: "src/pwa",
+      filename: "sw.ts",
+      injectManifest: {
+        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+      },
       manifest: {
         name: "Biomed CMMS",
         short_name: "Biomed CMMS",
@@ -36,24 +44,6 @@ export default defineConfig({
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-        ],
-      },
-      workbox: {
-        navigateFallback: "/index.html",
-        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
-        runtimeCaching: [
-          {
-            // Lecturas de la API: red primero, caché como respaldo (uso offline en lectura).
-            urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
-            handler: "NetworkFirst",
-            method: "GET",
-            options: {
-              cacheName: "biomed-api",
-              networkTimeoutSeconds: 5,
-              expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
         ],
       },
     }),

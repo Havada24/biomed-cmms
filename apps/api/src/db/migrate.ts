@@ -315,6 +315,22 @@ const MIGRATIONS: Migration[] = [
       addColumnIfMissing("calibration_events", "traceability", "traceability TEXT");
     },
   },
+  {
+    version: "0002",
+    name: "push_subscriptions",
+    up: () => {
+      // Suscripciones Web Push por usuario (campanas push de la PWA instalada).
+      sqlite.exec(`
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);`);
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */
