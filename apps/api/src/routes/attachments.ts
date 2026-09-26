@@ -7,7 +7,10 @@ import { db, now } from "../db/client.ts";
 import { attachments } from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
 
-export const uploadsDir = path.resolve(process.cwd(), "data", "uploads");
+const baseDir = process.env.BIOMED_DATA_DIR
+  ? path.resolve(process.env.BIOMED_DATA_DIR)
+  : path.resolve(process.cwd(), "data");
+export const uploadsDir = path.join(baseDir, "uploads");
 fs.mkdirSync(uploadsDir, { recursive: true });
 
 const MAX_SIZE = 10 * 1024 * 1024; // 10 MB

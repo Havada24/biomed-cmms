@@ -11,7 +11,8 @@
     "db:push": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:backup": "tsx src/db/backup.ts",
-    "db:restore": "tsx src/db/restore.ts"
+    "db:restore": "tsx src/db/restore.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@biomed/shared": "*",
@@ -34,6 +35,7 @@
     "@types/node": "^22.10.5",
     "@types/nodemailer": "^8.0.2",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^5.0.2"
   }
 }

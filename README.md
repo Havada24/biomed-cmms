@@ -35,6 +35,49 @@ npm run dev          # API :4000 + Web :5173
 
 Usuarios demo: `admin@demo.local` / `admin123` · `tecnico@demo.local` / `tecnico123`
 
+## Verificación (smoke tests)
+
+```bash
+npm test               # suite vitest del API (BD aislada en /tmp, sin tocar la real)
+```
+
+Cubre: health, login (éxito/fallo/rate-limit 10/min → 429), acceso protegido,
+bucle **IEC 62353 → NC automática + equipo averiado**, cierre de NC con eficacia
+(ISO 9001), cambio y reset de contraseña.
+
+## Copias de seguridad
+
+```bash
+npm run db:backup      # copia consistente a data/backups/ (rotación: 14)
+npm run db:restore     # restaura la copia más reciente (pide confirmación)
+npm run db:restore -- --file biomed-2026-09-24-20-43-00.db
+npm run db:restore -- --yes   # sin confirmación (scripts/cron)
+```
+
+Cron de ejemplo (RD 1616/2009 · conservación de registros):
+
+```
+0 2 * * * cd /ruta/biomed-cmms && npm run db:backup >> /var/log/biomed-backup.log 2>&1
+```
+
+## Despliegue con Docker (self-hosted)
+
+```bash
+cp .env.example .env           # define JWT_SECRET (openssl rand -hex 32)
+docker compose up -d --build   # SPA → http://localhost:8080
+```
+
+- `WEB_PORT=9000` cambia el puerto de la SPA (`docker compose up` con esa variable).
+- El API queda interno; nginx sirve la SPA y hace de proxy inverso (`/api`, `/uploads`).
+- La BD y los adjuntos persisten en el volumen `biomed-data`.
+- Los backups viven dentro de `data/backups/` del volumen; para restaurar:
+
+  ```bash
+  docker compose exec api npm run db:restore -- --yes
+  ```
+
+- Para el email (avisos y certificados) configura el SMTP desde *Configuración* de la app.
+
 ## Estado
 
 MVP en desarrollo — ver `docs/ESPECIFICACION.md` para el roadmap.

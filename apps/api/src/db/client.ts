@@ -4,7 +4,10 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema.ts";
 
-const dataDir = path.resolve(process.cwd(), "data");
+// BIOMED_DATA_DIR permite aislar la BD (tests, contenedores, backups).
+const dataDir = process.env.BIOMED_DATA_DIR
+  ? path.resolve(process.env.BIOMED_DATA_DIR)
+  : path.resolve(process.cwd(), "data");
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 
 // Conexión compartida SQLite
