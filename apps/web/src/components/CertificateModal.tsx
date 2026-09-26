@@ -46,7 +46,7 @@ export default function CertificateModal({ type, refId, title, build, onClose }:
     mutationFn: async () => {
       if (!signer.trim()) throw new Error("Nombre y cargo obligatorios");
       if (!sigUrl || strokes < MIN_STROKES) throw new Error(`La firma necesita al menos ${MIN_STROKES} trazos`);
-      const doc = await build({ signer: signer.trim(), signatureUrl: sigUrl, center: settings?.center ?? { hospitalName: "", hospitalSubtitle: "", regNumber: "", techManager: "" } });
+      const doc = await build({ signer: signer.trim(), signatureUrl: sigUrl, center: settings?.center ?? { hospitalName: "", hospitalSubtitle: "", regNumber: "", techManager: "", logo: "" } });
       const blob = doc.output("blob");
       const form = new FormData();
       form.append("file", blob, `cert-${type}-${refId}.pdf`);

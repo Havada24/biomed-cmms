@@ -1,10 +1,13 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, TestTubes, Users } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Moon, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users } from "lucide-react";
+import type { PublicSettings } from "@biomed/shared";
 import { useAuth } from "../auth";
 import { humanize, Badge, Button, Field, inputCls, Modal } from "./ui";
-import { apiPost } from "../api";
+import { apiGet, apiPost } from "../api";
+import { useTheme } from "../theme";
+import { useToast } from "./Toast";
 import AlertStrip from "./AlertStrip";
 import NotificationBell from "./NotificationBell";
 
@@ -33,16 +36,26 @@ const adminNav = [
 
 export default function Layout() {
   const { user, logout, hasRole } = useAuth();
+  const { theme, toggle } = useTheme();
   const showAdmin = hasRole("admin");
   const [passOpen, setPassOpen] = useState(false);
+  const { data: pub } = useQuery({
+    queryKey: ["settings-public"],
+    queryFn: () => apiGet<PublicSettings>("/api/settings/public"),
+  });
+  const logo = pub?.center.logo;
   return (
     <div className="flex min-h-screen">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-300">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-300 dark:border-slate-800">
         <div className="flex items-center gap-2 px-5 py-5">
-          <HeartPulse className="text-emerald-400" size={26} />
+          {logo ? (
+            <img src={logo} alt="Logo del centro" className="h-11 w-11 shrink-0 rounded-lg object-contain" />
+          ) : (
+            <HeartPulse className="text-emerald-400" size={26} />
+          )}
           <div>
             <p className="font-bold leading-tight text-white">Biomed CMMS</p>
-            <p className="text-[11px] text-slate-400">Electromedicina</p>
+            <p className="text-[11px] text-slate-400">{pub?.center.hospitalName && pub.center.hospitalName.length > 24 ? `${pub.center.hospitalName.slice(0, 24)}…` : pub?.center.hospitalName || "Electromedicina"}</p>
           </div>
         </div>
         <nav className="mt-2 flex-1 space-y-1 px-3">
@@ -91,6 +104,9 @@ export default function Layout() {
               <Badge status={user?.role ?? ""}>{humanize(user?.role ?? "")}</Badge>
             </div>
           </div>
+          <button onClick={toggle} title={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />} {theme === "dark" ? "Modo claro" : "Modo oscuro"}
+          </button>
           <button onClick={() => setPassOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">
             <KeyRound size={16} /> Cambiar contraseña
           </button>
@@ -116,12 +132,17 @@ export default function Layout() {
 }
 
 function ChangePassword({ onDone }: { onDone: () => void }) {
+  const toast = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const mut = useMutation({
     mutationFn: () => apiPost("/api/auth/change-password", { currentPassword: current, newPassword: next }),
-    onSuccess: onDone,
+    onSuccess: () => {
+      toast.success("Contraseña actualizada correctamente");
+      onDone();
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo cambiar la contraseña"),
   });
   const mismatch = confirm !== next;
   return (

@@ -6,6 +6,7 @@ import { CONTRACT_TYPES } from "@biomed/shared";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader } from "../components/ui";
+import { useToast } from "../components/Toast";
 
 type ContractList = Contract & { state: "vigente" | "proximo" | "vencido" | "indefinido" };
 
@@ -19,6 +20,7 @@ const statusColor: Record<string, string> = { vigente: "operativo", proximo: "pr
 export default function Contracts() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const canEdit = hasRole("admin", "tecnico");
   const canDelete = hasRole("admin");
   const [createOpen, setCreateOpen] = useState(false);
@@ -46,7 +48,8 @@ export default function Contracts() {
 
   const remove = useMutation({
     mutationFn: (id: number) => apiDelete(`/api/contracts/${id}`),
-    onSuccess: inval,
+    onSuccess: () => { inval(); toast.success("Contrato eliminado"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo eliminar el contrato"),
   });
 
   return (
@@ -58,9 +61,12 @@ export default function Contracts() {
       />
 
       {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
+        <p className="text-sm text-slate-400 dark:text-slate-500">Cargando…</p>
       ) : !contracts || contracts.length === 0 ? (
-        <EmptyState message="Sin contratos registrados." />
+        <EmptyState
+          message="Sin contratos registrados."
+          action={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo contrato</Button>}
+        />
       ) : (
         <div>
           {/* Agenda de vencimientos */}
@@ -169,6 +175,7 @@ function AgendaCol({ title, tone, items }: { title: string; tone: string; items:
 
 function ContractForm({ defaultValues, onDone }: { defaultValues: Contract | null; onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
   const [f, setF] = useState({
     supplier: defaultValues?.supplier ?? "",
@@ -195,7 +202,8 @@ function ContractForm({ defaultValues, onDone }: { defaultValues: Contract | nul
       };
       return isEdit ? apiPut(`/api/contracts/${defaultValues!.id}`, body) : apiPost("/api/contracts", body);
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["contracts"] }); onDone(); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["contracts"] }); toast.success(isEdit ? "Contrato actualizado" : "Contrato creado"); onDone(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo guardar el contrato"),
   });
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="grid grid-cols-2 gap-4">

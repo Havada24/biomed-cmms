@@ -6,6 +6,8 @@ import type { Equipment, EquipmentImportResult } from "@biomed/shared";
 import { apiGet, apiUpload } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, EmptyState, Field, inputCls, Modal, PageHeader } from "../components/ui";
+import { SortableTh, useSortableRows } from "../components/useSortableRows";
+import { useToast } from "../components/Toast";
 import EquipmentForm from "../components/EquipmentForm";
 import { downloadCsv } from "../utils/csv";
 
@@ -21,6 +23,7 @@ export default function EquipmentList() {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importResult, setImportResult] = useState<EquipmentImportResult | null>(null);
   const qc = useQueryClient();
+  const toast = useToast();
 
   const runImport = useMutation({
     mutationFn: async (file: File) => {
@@ -33,7 +36,9 @@ export default function EquipmentList() {
       qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: ["departments"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success(`${res.creados} equipos importados de ${res.totales}`);
     },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Error al importar el CSV"),
   });
 
   const { data: equipment, isLoading } = useQuery({
@@ -57,6 +62,8 @@ export default function EquipmentList() {
   }, [equipment, q, status, risk, dept]);
 
   const canEdit = hasRole("admin", "tecnico");
+
+  const { sorted: rows, sortKey, dir, toggle } = useSortableRows(filtered, { key: "name" });
 
   function exportCsv() {
     if (!equipment) return;
@@ -120,24 +127,27 @@ export default function EquipmentList() {
       </label>
 
       {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
-      ) : filtered.length === 0 ? (
-        <EmptyState message="No hay equipos con esos filtros. Registra el primero." />
+        <p className="text-sm text-slate-400 dark:text-slate-500">Cargando…</p>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          message="No hay equipos con esos filtros. Registra el primero."
+          action={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo equipo</Button>}
+        />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="max-h-[65vh] overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700/70 dark:bg-slate-900">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900">
               <tr>
-                <th className="px-4 py-3">Equipo</th>
-                <th className="px-4 py-3">Marca / Modelo</th>
-                <th className="px-4 py-3">Servicio</th>
-                <th className="px-4 py-3">Riesgo</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3">Serie</th>
+                <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Equipo</SortableTh>
+                <SortableTh k="brand" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Marca / Modelo</SortableTh>
+                <SortableTh k="department" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Servicio</SortableTh>
+                <SortableTh k="riskClass" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Riesgo</SortableTh>
+                <SortableTh k="status" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Estado</SortableTh>
+                <SortableTh k="serial" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Serie</SortableTh>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((e) => (
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {rows.map((e) => (
                 <tr key={e.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">

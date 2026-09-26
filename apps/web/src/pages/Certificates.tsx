@@ -5,6 +5,7 @@ import type { CertificateBookRow, Paged } from "@biomed/shared";
 import { CERTIFICATE_TYPES } from "@biomed/shared";
 import { apiGet, apiPost, downloadApiFile } from "../api";
 import { Badge, Button, EmptyState, ErrorBlock, Field, fmtDate, inputCls, LoadingBlock, Modal, PageHeader, Pagination } from "../components/ui";
+import { useToast } from "../components/Toast";
 import { downloadCsv } from "../utils/csv";
 
 function fmtSize(bytes: number): string {
@@ -44,6 +45,7 @@ export default function Certificates() {
         Math.round(c.size / 1024),
       ])
     );
+    toast.info(`${all.items.length} certificados exportados a CSV`);
     return all;
   };
 
@@ -52,14 +54,16 @@ export default function Certificates() {
   const [emailFor, setEmailFor] = useState<CertificateBookRow | null>(null);
   const [emailTo, setEmailTo] = useState("");
   const [emailMsg, setEmailMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const toast = useToast();
 
   const sendCert = useMutation({
     mutationFn: (body: { id: number; to: string }) => apiPost(`/api/certificates/${body.id}/email`, { to: body.to }),
     onSuccess: () => {
       setEmailMsg({ ok: true, text: "Certificado enviado por email correctamente." });
       setEmailFor(null);
+      toast.success("Certificado enviado por email");
     },
-    onError: (e) => setEmailMsg({ ok: false, text: (e as Error).message }),
+    onError: (e) => { setEmailMsg({ ok: false, text: (e as Error).message }); toast.error((e as Error).message); },
   });
 
   return (

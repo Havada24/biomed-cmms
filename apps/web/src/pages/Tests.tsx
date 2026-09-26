@@ -7,6 +7,8 @@ import { testImportRow, TEST_METHOD } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
+import { SortableTh, useSortableRows } from "../components/useSortableRows";
+import { useToast } from "../components/Toast";
 import CertificateModal from "../components/CertificateModal";
 
 type TestWithEquipment = TestResult;
@@ -14,6 +16,7 @@ type TestWithEquipment = TestResult;
 export default function Tests() {
   const { hasRole, user } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -29,10 +32,17 @@ export default function Tests() {
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
 
   const items = testPage?.items ?? [];
+  const { sorted: rows, sortKey, dir, toggle } = useSortableRows(items, { key: "testedAt", dir: "desc" });
 
   const create = useMutation({
     mutationFn: (body: unknown) => apiPost("/api/tests", body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tests"] }); qc.invalidateQueries({ queryKey: ["equipment"] }); setCreateOpen(false); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tests"] });
+      qc.invalidateQueries({ queryKey: ["equipment"] });
+      toast.success("Verificación registrada");
+      setCreateOpen(false);
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo registrar la verificación"),
   });
 
   const certEquipment = useMemo(() => (certFor ? equipment?.find((e) => e.id === certFor.equipmentId) : undefined), [certFor, equipment]);
@@ -63,24 +73,32 @@ export default function Tests() {
         </div>
       </div>
 
-      {items.length === 0 ? (
-        <EmptyState message="Sin verificaciones registradas. Importa resultados desde tu analizador." />
+      {rows.length === 0 ? (
+        <EmptyState
+          message="Sin verificaciones registradas. Importa resultados desde tu analizador."
+          action={canEdit && (
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={() => setImportOpen(true)}><FileUp size={15} /> Importar CSV</Button>
+              <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Registrar test</Button>
+            </div>
+          )}
+        />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="max-h-[65vh] overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700/70 dark:bg-slate-900">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900">
               <tr>
-                <th className="px-4 py-3">Equipo</th>
-                <th className="px-4 py-3">Fecha</th>
-                <th className="px-4 py-3">Prueba</th>
-                <th className="px-4 py-3">Analizador</th>
-                <th className="px-4 py-3">Valor</th>
-                <th className="px-4 py-3">Resultado</th>
-                {canEdit && <th className="px-4 py-3 text-right">Certificado</th>}
+                <SortableTh k="equipmentName" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Equipo</SortableTh>
+                <SortableTh k="testedAt" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Fecha</SortableTh>
+                <SortableTh k="method" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Prueba</SortableTh>
+                <SortableTh k="testerBrand" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Analizador</SortableTh>
+                <SortableTh k="value" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Valor</SortableTh>
+                <SortableTh k="passed" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-4 py-3 text-left">Resultado</SortableTh>
+                {canEdit && <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Certificado</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {items.map((t) => (
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {rows.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3 font-medium text-slate-700">{t.equipmentName}</td>
                   <td className="px-4 py-3 text-slate-500">{fmtDate(t.testedAt)}</td>
@@ -200,6 +218,7 @@ function TestForm({ onDone }: { onDone: (body: unknown) => void }) {
 function TemplateRunModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
   const { data: templates, isLoading: tmplLoading } = useQuery({
     queryKey: ["test-templates"],
@@ -256,6 +275,7 @@ function TemplateRunModal({ onClose, onDone }: { onClose: () => void; onDone: ()
     },
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ["tests"] });
+      toast.success(`${res.inserted} pruebas registradas por plantilla`);
       onDone();
     },
     onError: (e) => setErr(e instanceof Error ? e.message : "Error al registrar"),
@@ -365,6 +385,7 @@ function TemplateRunModal({ onClose, onDone }: { onClose: () => void; onDone: ()
 
 function ImportForm({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
   const [preview, setPreview] = useState<TestImportRow[]>([]);
@@ -409,6 +430,7 @@ function ImportForm({ onDone }: { onDone: () => void }) {
       qc.invalidateQueries({ queryKey: ["tests"] });
       setPreview([]);
       setError(`✅ ${res.imported} importados${res.skipped ? `, ${res.skipped} omitidos` : ""}`);
+      toast.success(`${res.imported} resultados importados${res.skipped ? `, ${res.skipped} omitidos` : ""}`);
       if (fileRef.current) fileRef.current.value = "";
       onDone();
     },

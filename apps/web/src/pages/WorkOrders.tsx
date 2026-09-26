@@ -6,6 +6,7 @@ import type { Equipment, WorkOrder, Paged } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, humanize, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
+import { useToast } from "../components/Toast";
 import { WORK_ORDER_STATUS } from "@biomed/shared";
 import { downloadCsv } from "../utils/csv";
 import Attachments from "../components/Attachments";
@@ -15,6 +16,7 @@ import BatchCompleteModal from "../components/BatchCompleteModal";
 export default function WorkOrders() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const [filter, setFilter] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -41,7 +43,8 @@ export default function WorkOrders() {
 
   const create = useMutation({
     mutationFn: (body: unknown) => apiPost("/api/work-orders", body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["work-orders"] }); setCreateOpen(false); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["work-orders"] }); toast.success("Orden de trabajo creada"); setCreateOpen(false); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo crear la orden"),
   });
 
   const items = woPage?.items ?? [];
@@ -106,9 +109,12 @@ export default function WorkOrders() {
       </div>
 
       {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
+        <p className="text-sm text-slate-400 dark:text-slate-500">Cargando…</p>
       ) : items.length === 0 ? (
-        <EmptyState message="No hay órdenes con ese filtro." />
+        <EmptyState
+          message="No hay órdenes con ese filtro."
+          action={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nueva OT</Button>}
+        />
       ) : (
         <div className="space-y-3">
           {items.map((wo) => (

@@ -503,6 +503,8 @@ export const centerSettingsSchema = z.object({
   hospitalSubtitle: z.string().default(""),
   regNumber: z.string().default(""),
   techManager: z.string().default(""),
+  /** Logo del centro como data-URI (image/*). Se muestra en la barra lateral y cabeceras */
+  logo: z.string().max(800_000).default(""),
 });
 export type CenterSettings = z.infer<typeof centerSettingsSchema>;
 export const defaultCenterSettings: CenterSettings = {
@@ -510,6 +512,7 @@ export const defaultCenterSettings: CenterSettings = {
   hospitalSubtitle: "",
   regNumber: "",
   techManager: "",
+  logo: "",
 };
 
 export const publicSettingsSchema = z.object({

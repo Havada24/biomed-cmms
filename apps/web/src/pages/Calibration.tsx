@@ -7,6 +7,7 @@ import { useAuth } from "../auth";
 import {
   Badge, Button, Card, EmptyState, Field, fmtDate, humanize, inputCls, Modal, PageHeader,
 } from "../components/ui";
+import { useToast } from "../components/Toast";
 import CertificateModal from "../components/CertificateModal";
 
 type InstWithState = CalibrationInstrument & { state: "al_dia" | "proximo" | "vencido" };
@@ -21,6 +22,7 @@ interface EventsResponse {
 export default function Calibration() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const canEdit = hasRole("admin", "tecnico");
   const [createOpen, setCreateOpen] = useState(false);
   const [registerInst, setRegisterInst] = useState<InstWithState | null>(null);
@@ -39,7 +41,12 @@ export default function Calibration() {
 
   const create = useMutation({
     mutationFn: (body: unknown) => apiPost("/api/calibration", body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["calibration"] }); setCreateOpen(false); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["calibration"] });
+      toast.success("Instrumento de calibración registrado");
+      setCreateOpen(false);
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo registrar el instrumento"),
   });
 
   return (
@@ -53,9 +60,12 @@ export default function Calibration() {
       />
 
       {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
+        <p className="text-sm text-slate-400 dark:text-slate-500">Cargando…</p>
       ) : !instruments || instruments.length === 0 ? (
-        <EmptyState message="Sin instrumentos de calibración registrados." />
+        <EmptyState
+          message="Sin instrumentos de calibración registrados."
+          action={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={16} /> Nuevo instrumento</Button>}
+        />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {instruments.map((inst) => (
@@ -236,6 +246,7 @@ function CreateInstrument({ onDone }: { onDone: (body: unknown) => void }) {
 
 function RegisterForm({ instrument, onDone }: { instrument: InstWithState; onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const [f, setF] = useState({
     calibratedAt: new Date().toISOString().slice(0, 10),
     certificateNo: `CERT-${new Date().getFullYear()}-`,
@@ -259,7 +270,8 @@ function RegisterForm({ instrument, onDone }: { instrument: InstWithState; onDon
         traceability: f.traceability.trim() || null,
         notes: f.notes || null,
       }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["calibration"] }); onDone(); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["calibration"] }); toast.success("Calibración registrada: vencimiento actualizado"); onDone(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo registrar la calibración"),
   });
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="space-y-4">

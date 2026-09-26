@@ -6,10 +6,12 @@ import type { Equipment, ServiceRequest } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
+import { useToast } from "../components/Toast";
 
 export default function Requests() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const [params] = useSearchParams();
   const preset = params.get("equipo");
   const [createOpen, setCreateOpen] = useState(false);
@@ -24,11 +26,14 @@ export default function Requests() {
       qc.invalidateQueries({ queryKey: ["requests"] });
       qc.invalidateQueries({ queryKey: ["work-orders"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Aviso convertido en orden de trabajo");
     },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo convertir el aviso"),
   });
   const create = useMutation({
     mutationFn: (body: unknown) => apiPost("/api/requests", body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["requests"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); setCreateOpen(false); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["requests"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Aviso registrado"); setCreateOpen(false); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo registrar el aviso"),
   });
   const canConvert = hasRole("admin", "tecnico");
 
@@ -41,7 +46,7 @@ export default function Requests() {
       />
 
       {!requests || requests.length === 0 ? (
-        <EmptyState message="No hay avisos registrados." />
+        <EmptyState message="No hay avisos registrados." action={<Button onClick={() => { setDefEq(preset ? Number(preset) : null); setCreateOpen(true); }}><Plus size={16} /> Nuevo aviso</Button>} />
       ) : (
         <div className="space-y-3">
           {requests.map((r) => (
@@ -63,7 +68,7 @@ export default function Requests() {
                   </Button>
                 )}
                 {r.status === "abierto" && (
-                  <Button variant="ghost" className="!px-2 !py-1 text-xs text-rose-600" onClick={() => apiPost(`/api/requests/${r.id}/close`).then(() => qc.invalidateQueries({ queryKey: ["requests"] }))}>
+                  <Button variant="ghost" className="!px-2 !py-1 text-xs text-rose-600" onClick={() => apiPost(`/api/requests/${r.id}/close`).then(() => { qc.invalidateQueries({ queryKey: ["requests"] }); toast.success("Aviso cerrado"); }).catch((e) => toast.error(e instanceof Error ? e.message : "No se pudo cerrar el aviso"))}>
                     <XCircle size={13} /> Cerrar
                   </Button>
                 )}

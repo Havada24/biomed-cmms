@@ -1,11 +1,113 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: ui-sans-serif, system-ui, sans-serif;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
 body {
   @apply bg-slate-100 text-slate-900 antialiased;
+}
+
+.dark body {
+  @apply bg-slate-950 text-slate-200;
+}
+
+/* ── Paleta oscura (vía overrides de utilidades Tailwind) ─────────
+   Estrategia: los componentes compartidos usan variantes `dark:` propias,
+   y estas reglas (sin @layer, por eso ganan a las utilidades en cascade)
+   oscurecen el resto de surfaces/textos que aún usan clases claras.     */
+.dark .bg-white { background-color: #0f172a; }                      /* surface principal */
+.dark .bg-white\/95 { background-color: rgb(15 23 42 / 0.95); }     /* barra de selección */
+.dark .bg-white\/90 { background-color: rgb(15 23 42 / 0.9); }      /* botón adjunto */
+.dark .bg-slate-50 { background-color: #1e293b; }
+.dark .bg-slate-50\/40 { background-color: rgb(30 41 59 / 0.4); }
+.dark .bg-slate-50\/60 { background-color: rgb(30 41 59 / 0.6); }
+.dark .bg-slate-100 { background-color: #1e293b; }
+.dark .bg-slate-200 { background-color: #334155; }
+.dark .bg-slate-900\/50 { background-color: rgb(2 6 23 / 0.75); }   /* overlay modal */
+
+.dark .text-slate-900, .dark .text-slate-800 { color: #e2e8f0; }
+.dark .text-slate-700 { color: #cbd5e1; }
+.dark .text-slate-600 { color: #94a3b8; }
+.dark .text-slate-500 { color: #94a3b8; }
+.dark .text-slate-400 { color: #64748b; }
+.dark .text-slate-300 { color: #64748b; }
+
+.dark .border-slate-100 { border-color: #1e293b; }
+.dark .border-slate-200 { border-color: #334155; }
+.dark .border-slate-300 { border-color: #475569; }
+.dark .divide-slate-100 > :not(:last-child) { border-color: #1e293b; }
+
+/* Filas/insights de éxito, aviso y error */
+.dark .bg-emerald-50, .dark .bg-emerald-50\/50 { background-color: rgb(2 44 34 / 0.6); }
+.dark .bg-rose-50, .dark .bg-rose-50\/50 { background-color: rgb(76 5 25 / 0.6); }
+.dark .bg-rose-50\/40 { background-color: rgb(76 5 25 / 0.4); }
+.dark .bg-amber-50 { background-color: #451a03; }
+.dark .bg-blue-50 { background-color: #172554; }
+.dark .text-emerald-600, .dark .text-emerald-700, .dark .text-emerald-800 { color: #6ee7b7; }
+.dark .text-rose-500, .dark .text-rose-600, .dark .text-rose-700, .dark .text-rose-800 { color: #fda4af; }
+.dark .text-amber-600, .dark .text-amber-700, .dark .text-amber-800 { color: #fcd34d; }
+.dark .text-blue-600, .dark .text-blue-700 { color: #93c5fd; }
+.dark .text-indigo-600, .dark .text-indigo-800 { color: #a5b4fc; }
+.dark .border-emerald-200, .dark .border-emerald-300, .dark .border-emerald-500 { border-color: #065f46; }
+.dark .border-rose-100, .dark .border-rose-200 { border-color: #9f1239; }
+.dark .border-amber-200 { border-color: #92400e; }
+.dark .border-blue-100, .dark .border-blue-200, .dark .border-blue-300 { border-color: #1e40af; }
+
+/* Badges de estado (statusColor) */
+.dark .bg-emerald-100 { background-color: #064e3b; }
+.dark .bg-amber-100 { background-color: #78350f; }
+.dark .bg-rose-100 { background-color: #4c0519; }
+.dark .bg-sky-100 { background-color: #0c4a6e; }
+.dark .bg-indigo-100 { background-color: #312e81; }
+.dark .bg-orange-100 { background-color: #7c2d12; }
+.dark .text-emerald-800 { color: #6ee7b7; }
+.dark .text-amber-800 { color: #fcd34d; }
+.dark .text-rose-800 { color: #fda4af; }
+.dark .text-sky-800 { color: #7dd3fc; }
+.dark .text-indigo-800 { color: #a5b4fc; }
+.dark .text-orange-800 { color: #fdba74; }
+.dark .border-emerald-200 { border-color: #065f46; }
+.dark .border-amber-200 { border-color: #92400e; }
+.dark .border-rose-200 { border-color: #9f1239; }
+.dark .border-sky-200 { border-color: #155e75; }
+.dark .border-indigo-200 { border-color: #3730a3; }
+.dark .border-orange-200 { border-color: #9a3412; }
+
+/* Anillo de foco (inputs) visible en oscuro */
+.dark .focus\:ring-blue-100:focus {
+  --tw-ring-color: #1e40af;
+}
+.dark .has-\[\:checked\]\:border-emerald-500:has(:checked) { border-color: #10b981; }
+.dark .has-\[\:checked\]\:border-rose-400:has(:checked) { border-color: #fb7185; }
+
+/* Cabeceras de tabla sticky (los contenedores con max-h + overflow la activan) */
+thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+/* Impresión: el modo oscuro no debe afectar a los documentos PDF/print */
+@media print {
+  html.dark {
+    color-scheme: light;
+  }
+  .dark #print-area,
+  .dark #print-area * {
+    color: #0f172a !important;
+    background-color: #fff !important;
+    border-color: #e2e8f0 !important;
+  }
+  .dark #print-area thead th {
+    position: static;
+  }
 }
 
 @media print {

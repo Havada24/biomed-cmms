@@ -6,6 +6,7 @@ import type { Equipment, Nc, Paged } from "@biomed/shared";
 import { NC_SOURCES, NC_STATES } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { Badge, Button, EmptyState, ErrorBlock, Field, fmtDate, humanize, inputCls, LoadingBlock, Modal, PageHeader } from "../components/ui";
+import { useToast } from "../components/Toast";
 
 type NcSummary = { abiertas: number; enCurso: number; cerradas: number; altaPrioridad: number };
 
@@ -14,6 +15,7 @@ const sevLabel: Record<string, string> = { alta: "🔴 Alta", media: "🟡 Media
 
 export default function Calidad() {
   const qc = useQueryClient();
+  const toast = useToast();
   const [state, setState] = useState<"" | (typeof NC_STATES)[number]>("");
   const [q, setQ] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
@@ -77,7 +79,10 @@ export default function Calidad() {
       ) : isLoading ? (
         <LoadingBlock rows={4} />
       ) : items.length === 0 ? (
-        <EmptyState message="Sin no conformidades con ese filtro. Regístralas para hacer seguimiento de la calidad del servicio." />
+        <EmptyState
+          message="Sin no conformidades con ese filtro. Regístralas para hacer seguimiento de la calidad del servicio."
+          action={<Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nueva NC</Button>}
+        />
       ) : (
         <div className="space-y-3">
           {items.map((n) => (
@@ -156,6 +161,7 @@ function Sum({ k, v, tone }: { k: string; v: number; tone: string }) {
 
 function CloseNcForm({ nc, onDone }: { nc: Nc; onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const [eficacia, setEficacia] = useState<"eficaz" | "no_eficaz">("eficaz");
   const [nota, setNota] = useState("");
   const mut = useMutation({
@@ -167,8 +173,10 @@ function CloseNcForm({ nc, onDone }: { nc: Nc; onDone: () => void }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["nc"] });
       qc.invalidateQueries({ queryKey: ["nc-summary"] });
+      toast.success(eficacia === "eficaz" ? "NC cerrada con eficacia verificada" : "NC registrada como no eficaz (sigue abierta)");
       onDone();
     },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo cerrar la NC"),
   });
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="space-y-4">
@@ -212,6 +220,7 @@ function CloseNcForm({ nc, onDone }: { nc: Nc; onDone: () => void }) {
 
 function NcForm({ defaultValues, onDone }: { defaultValues?: Nc | null; onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
   const [f, setF] = useState({
     title: defaultValues?.title ?? "",
@@ -251,9 +260,10 @@ function NcForm({ defaultValues, onDone }: { defaultValues?: Nc | null; onDone: 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["nc"] });
       qc.invalidateQueries({ queryKey: ["nc-summary"] });
+      toast.success(defaultValues ? `NC ${defaultValues.code} actualizada` : "NC registrada");
       onDone();
     },
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => { setError((e as Error).message); toast.error((e as Error).message); },
   });
 
   return (

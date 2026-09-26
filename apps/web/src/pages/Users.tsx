@@ -5,17 +5,25 @@ import type { User, UserRole } from "@biomed/shared";
 import { USER_ROLES } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { Badge, Button, Card, Field, fmtDate, humanize, inputCls, Modal, PageHeader } from "../components/ui";
+import { SortableTh, useSortableRows } from "../components/useSortableRows";
+import { useToast } from "../components/Toast";
 
 export default function Users() {
   const qc = useQueryClient();
+  const toast = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [resetFor, setResetFor] = useState<User | null>(null);
 
   const { data: users, isLoading } = useQuery({ queryKey: ["users"], queryFn: () => apiGet<User[]>("/api/users") });
+  const { sorted: rows, sortKey, dir, toggle } = useSortableRows(users ?? [], { key: "name" });
 
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: number; body: Partial<Pick<User, "role" | "active">> }) => apiPatch(`/api/users/${id}`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      toast.success("Usuario actualizado");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo actualizar el usuario"),
   });
 
   return (
@@ -27,23 +35,23 @@ export default function Users() {
       />
 
       {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
+        <p className="text-sm text-slate-400 dark:text-slate-500">Cargando…</p>
       ) : (
         <Card>
-          <div className="overflow-x-auto">
+          <div className="max-h-[65vh] overflow-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-400">
-                  <th className="px-3 py-2">Usuario</th>
-                  <th className="px-3 py-2">Email</th>
-                  <th className="px-3 py-2">Rol</th>
-                  <th className="px-3 py-2">Acceso</th>
-                  <th className="px-3 py-2">Alta</th>
-                  <th className="px-3 py-2 text-right">Acciones</th>
+                <tr className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-400 dark:border-slate-800">
+                  <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Usuario</SortableTh>
+                  <SortableTh k="email" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Email</SortableTh>
+                  <SortableTh k="role" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Rol</SortableTh>
+                  <SortableTh k="active" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Acceso</SortableTh>
+                  <SortableTh k="createdAt" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Alta</SortableTh>
+                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-400">Acciones</th>
                 </tr>
               </thead>
               <tbody>
-                {users?.map((u) => (
+                {rows.map((u) => (
                   <tr key={u.id} className="border-b border-slate-50 last:border-0">
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2 font-medium text-slate-700">
@@ -98,11 +106,16 @@ export default function Users() {
 }
 
 function ResetPassword({ user, onDone }: { user: User; onDone: () => void }) {
+  const toast = useToast();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const mut = useMutation({
     mutationFn: () => apiPost(`/api/users/${user.id}/reset-password`, { newPassword: password }),
-    onSuccess: onDone,
+    onSuccess: () => {
+      toast.success(`Contraseña de ${user.name} restablecida`);
+      onDone();
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo restablecer la contraseña"),
   });
   const mismatch = confirm !== password;
   return (
@@ -132,6 +145,7 @@ function ResetPassword({ user, onDone }: { user: User; onDone: () => void }) {
 }
 
 function CreateUser({ onDone }: { onDone: () => void }) {
+  const toast = useToast();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -140,8 +154,11 @@ function CreateUser({ onDone }: { onDone: () => void }) {
 
   const mut = useMutation({
     mutationFn: () => apiPost("/api/auth/register", { name, email, password, role }),
-    onSuccess: onDone,
-    onError: (e) => setError((e as Error).message),
+    onSuccess: () => {
+      toast.success("Usuario creado");
+      onDone();
+    },
+    onError: (e) => { setError((e as Error).message); toast.error((e as Error).message); },
   });
 
   return (

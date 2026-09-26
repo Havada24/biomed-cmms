@@ -5,6 +5,7 @@ import type { Attachment, AttachmentEntityType } from "@biomed/shared";
 import { apiDelete, apiGet, apiUpload, downloadApiFile } from "../api";
 import { useAuthFileUrl } from "../hooks/useAuthFileUrl";
 import { Button, fmtDate, humanize } from "./ui";
+import { useToast } from "./Toast";
 
 function fileSizeLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -20,6 +21,7 @@ function AttachmentIcon({ mime }: { mime: string }) {
 
 export default function Attachments({ entityType, entityId }: { entityType: AttachmentEntityType; entityId: number }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -31,26 +33,35 @@ export default function Attachments({ entityType, entityId }: { entityType: Atta
 
   const del = useMutation({
     mutationFn: (id: number) => apiDelete(`/api/attachments/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["attachments", entityType, entityId] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["attachments", entityType, entityId] });
+      toast.success("Adjunto eliminado");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo eliminar el adjunto"),
   });
 
   async function onFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     setError("");
     setUploading(true);
+    let ok = 0;
     try {
       for (const file of Array.from(files)) {
         const form = new FormData();
         form.append("entityType", entityType);
         form.append("entityId", String(entityId));
         form.append("file", file);
-        await apiUpload<Attachment>("/api/attachments", form);
+        try {
+          await apiUpload<Attachment>("/api/attachments", form);
+          ok++;
+        } catch (e) {
+          setError((e as Error).message);
+        }
       }
-    } catch (e) {
-      setError((e as Error).message);
     } finally {
       setUploading(false);
       qc.invalidateQueries({ queryKey: ["attachments", entityType, entityId] });
+      if (ok > 0) toast.success(ok === 1 ? "Adjunto subido" : `${ok} adjuntos subidos`);
     }
   }
 

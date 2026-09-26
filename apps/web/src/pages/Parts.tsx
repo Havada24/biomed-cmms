@@ -5,12 +5,15 @@ import type { Equipment, Part, PartUsage, PurchaseOrder, WorkOrder, Paged } from
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { useAuth } from "../auth";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, fmtMoney, inputCls, Modal, PageHeader } from "../components/ui";
+import { SortableTh, useSortableRows } from "../components/useSortableRows";
+import { useToast } from "../components/Toast";
 
 type PartWithLow = Part & { lowStock: boolean };
 
 export default function Parts() {
   const { hasRole } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const canEdit = hasRole("admin", "tecnico");
   const canDelete = hasRole("admin");
   const [filter, setFilter] = useState<"" | "low">("");
@@ -31,10 +34,15 @@ export default function Parts() {
 
   const remove = useMutation({
     mutationFn: (id: number) => apiDelete(`/api/parts/${id}`),
-    onSuccess: inval,
+    onSuccess: () => {
+      inval();
+      toast.success("Repuesto eliminado");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo eliminar el repuesto"),
   });
 
-  const filtered = parts?.filter((p) => !filter || p.lowStock);
+  const filtered = parts?.filter((p) => !filter || p.lowStock) ?? [];
+  const { sorted: partRows, sortKey, dir, toggle } = useSortableRows(filtered, { key: "name" });
 
   return (
     <div>
@@ -58,26 +66,30 @@ export default function Parts() {
       </div>
 
       {isLoading ? (
-        <p className="text-sm text-slate-400">Cargando…</p>
-      ) : !filtered || filtered.length === 0 ? (
-        <EmptyState message="Sin repuestos que mostrar." />
+        <p className="text-sm text-slate-400 dark:text-slate-500">Cargando…</p>
+      ) : partRows.length === 0 ? (
+        <EmptyState
+          message="Sin repuestos que mostrar."
+          action={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo repuesto</Button>}
+        />
       ) : (
         <Card>
+          <div className="max-h-[65vh] overflow-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+            <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900">
               <tr>
-                <th className="px-3 py-2">Repuesto</th>
-                <th className="px-3 py-2">Categoría</th>
-                <th className="px-3 py-2">Stock</th>
-                <th className="px-3 py-2">Mínimo</th>
-                <th className="px-3 py-2">Estado</th>
-                <th className="px-3 py-2">Coste ud.</th>
-                <th className="px-3 py-2">Ubicación</th>
-                <th className="px-3 py-2 text-right">Acciones</th>
+                <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Repuesto</SortableTh>
+                <SortableTh k="category" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Categoría</SortableTh>
+                <SortableTh k="stock" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Stock</SortableTh>
+                <SortableTh k="minStock" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Mínimo</SortableTh>
+                <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Estado</th>
+                <SortableTh k="unitCost" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Coste ud.</SortableTh>
+                <SortableTh k="location" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Ubicación</SortableTh>
+                <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Acciones</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((p) => (
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {partRows.map((p) => (
                 <tr key={p.id} className={p.lowStock ? "bg-rose-50/40" : ""}>
                   <td className="px-3 py-2">
                     <div className="font-medium text-slate-800">{p.name}</div>
@@ -119,6 +131,7 @@ export default function Parts() {
               ))}
             </tbody>
           </table>
+          </div>
         </Card>
       )}
 
@@ -144,6 +157,7 @@ export default function Parts() {
 
 function PartForm({ defaultValues, onDone }: { defaultValues: Part | null; onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const [f, setF] = useState({
     name: defaultValues?.name ?? "",
     partNumber: defaultValues?.partNumber ?? "",
@@ -171,7 +185,12 @@ function PartForm({ defaultValues, onDone }: { defaultValues: Part | null; onDon
       };
       return isEdit ? apiPut(`/api/parts/${defaultValues!.id}`, body) : apiPost("/api/parts", body);
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["parts"] }); onDone(); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["parts"] });
+      toast.success(isEdit ? "Repuesto actualizado" : "Repuesto creado");
+      onDone();
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Error al guardar el repuesto"),
   });
   return (
     <form onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} className="grid grid-cols-2 gap-4">
@@ -193,6 +212,7 @@ function PartForm({ defaultValues, onDone }: { defaultValues: Part | null; onDon
 
 function OpsForm({ part, onDone }: { part: PartWithLow; onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data: wos } = useQuery({ queryKey: ["work-orders"], queryFn: () => apiGet<Paged<WorkOrder>>("/api/work-orders") });
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
   const [kind, setKind] = useState<"uso" | "restock">("uso");
@@ -213,9 +233,10 @@ function OpsForm({ part, onDone }: { part: PartWithLow; onDone: () => void }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["parts"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
+      toast.success(kind === "uso" ? "Consumo registrado" : "Reposición registrada");
       onDone();
     },
-    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+    onError: (e) => { setErr(e instanceof Error ? e.message : "Error"); toast.error(e instanceof Error ? e.message : "Error al registrar la operación"); },
   });
 
   return (
@@ -291,6 +312,7 @@ function UsageHistory({ part }: { part: Part }) {
 // ── Pedidos de compra de repuestos ──────────────────────────────────
 function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const { data: pos } = useQuery({
     queryKey: ["purchase-orders"],
@@ -305,11 +327,13 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
 
   const receive = useMutation({
     mutationFn: (id: number) => apiPost(`/api/purchase-orders/${id}/receive`),
-    onSuccess: inval,
+    onSuccess: () => { inval(); toast.success("Pedido recibido: el stock se ha actualizado"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Error al recibir el pedido"),
   });
   const cancel = useMutation({
     mutationFn: (id: number) => apiPost(`/api/purchase-orders/${id}/cancel`),
-    onSuccess: inval,
+    onSuccess: () => { inval(); toast.success("Pedido cancelado"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Error al cancelar el pedido"),
   });
 
   const items = pos?.items ?? [];
@@ -329,7 +353,7 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
         </div>
       )}
       {items.length === 0 ? (
-        <EmptyState message="Sin pedidos de compra. Crea uno para reponer stock bajo mínimo." />
+        <EmptyState message="Sin pedidos de compra. Crea uno para reponer stock bajo mínimo." action={canEdit && <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo pedido</Button>} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -393,6 +417,7 @@ function PurchaseOrdersSection({ canEdit }: { canEdit: boolean }) {
 
 function PurchaseOrderForm({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data: parts } = useQuery({
     queryKey: ["parts"],
     queryFn: () => apiGet<PartWithLow[]>("/api/parts"),
@@ -414,9 +439,10 @@ function PurchaseOrderForm({ onDone }: { onDone: () => void }) {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+      toast.success("Pedido de compra creado");
       onDone();
     },
-    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+    onError: (e) => { setErr(e instanceof Error ? e.message : "Error"); toast.error(e instanceof Error ? e.message : "Error al crear el pedido"); },
   });
 
   return (

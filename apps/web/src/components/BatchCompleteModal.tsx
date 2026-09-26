@@ -6,6 +6,7 @@ import type { PublicSettings, WorkOrder } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Button, Field, fmtMoney, inputCls, Modal } from "./ui";
+import { useToast } from "./Toast";
 import SignaturePad from "./SignaturePad";
 
 const MIN_STROKES = 2;
@@ -23,6 +24,7 @@ interface Props {
 export default function BatchCompleteModal({ wos, onClose }: Props) {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const [resolution, setResolution] = useState("");
   const [hours, setHours] = useState("");
   const [cost, setCost] = useState("");
@@ -55,15 +57,17 @@ export default function BatchCompleteModal({ wos, onClose }: Props) {
           `Cerradas ${res.completadas.length} de ${ids.length}. Sin cerrar: ${res.errores.map((e) => `#${e.id} (${e.error})`).join(", ")}`
         );
         qc.invalidateQueries({ queryKey: ["work-orders"] });
+        toast.error(`Se cerraron ${res.completadas.length} de ${ids.length} OTs`);
         return;
       }
       qc.invalidateQueries({ queryKey: ["work-orders"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
       qc.invalidateQueries({ queryKey: ["equipment"] });
+      toast.success(`${ids.length} OTs cerradas en lote`);
       setDone({ fecha: new Date().toISOString().slice(0, 10), tecnico: signer.trim() });
     },
-    onError: (e) => setWarning(e instanceof Error ? e.message : "No se pudo cerrar el lote"),
+    onError: (e) => { setWarning(e instanceof Error ? e.message : "No se pudo cerrar el lote"); toast.error(e instanceof Error ? e.message : "No se pudo cerrar el lote"); },
   });
 
   const firmaValida = !!sigUrl && strokes >= MIN_STROKES;

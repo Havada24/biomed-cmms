@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ClipboardCopy, Database, Link2, Mail, Paperclip, Plus, Save, Send, XCircle } from "lucide-react";
+import { Building2, ClipboardCopy, Database, ImagePlus, Link2, Mail, Paperclip, Plus, Save, Send, Trash2, XCircle } from "lucide-react";
 import type { CenterSettings, Notification, ShareLink, SmtpSettings } from "@biomed/shared";
 import { defaultCenterSettings, defaultSmtpSettings } from "@biomed/shared";
 import { apiGet, apiPost, apiPut } from "../api";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
+import { useToast } from "../components/Toast";
 
 type SettingsResponse = {
   smtp: SmtpSettings;
@@ -22,6 +23,7 @@ function fmtSize(bytes: number): string {
 
 export default function Settings() {
   const qc = useQueryClient();
+  const toast = useToast();
   const [form, setForm] = useState<SmtpSettings | null>(null);
   const [centerForm, setCenterForm] = useState<CenterSettings | null>(null);
   const [testTo, setTestTo] = useState("");
@@ -45,8 +47,9 @@ export default function Settings() {
       setForm(d.smtp);
       setMsg({ ok: true, text: "Configuración SMTP guardada." });
       qc.invalidateQueries({ queryKey: ["settings"] });
+      toast.success("Configuración SMTP guardada");
     },
-    onError: (e) => setMsg({ ok: false, text: (e as Error).message }),
+    onError: (e) => { setMsg({ ok: false, text: (e as Error).message }); toast.error((e as Error).message); },
   });
 
   const saveCenter = useMutation<SettingsResponse, Error, CenterSettings>({
@@ -55,34 +58,55 @@ export default function Settings() {
       setCenterForm(d.center);
       setCenterMsg({ ok: true, text: "Datos del centro sanitario guardados." });
       qc.invalidateQueries({ queryKey: ["settings"] });
+      qc.invalidateQueries({ queryKey: ["settings-public"] });
+      toast.success("Datos del centro guardados");
     },
-    onError: (e) => setCenterMsg({ ok: false, text: (e as Error).message }),
+    onError: (e) => { setCenterMsg({ ok: false, text: (e as Error).message }); toast.error((e as Error).message); },
   });
 
   const toggleFlag = useMutation({
     mutationFn: (value: boolean) => apiPut<SettingsResponse>("/api/settings", { requerirChecklistCierre: value }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
-    onError: (e) => setCenterMsg({ ok: false, text: (e as Error).message }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings"] });
+      toast.success("Preferencia de checklist actualizada");
+    },
+    onError: (e) => { setCenterMsg({ ok: false, text: (e as Error).message }); toast.error((e as Error).message); },
   });
 
   const backup = useMutation<{ ok: boolean; path: string; size: number }, Error, void>({
     mutationFn: () => apiPost<{ ok: boolean; path: string; size: number }>("/api/admin/backup"),
     onSuccess: (res) => {
       setBackupMsg({ ok: true, text: `✅ Copia creada: ${res.path.split("/").pop()} (${fmtSize(res.size)}).` });
+      toast.success(`Copia de seguridad creada (${fmtSize(res.size)})`);
     },
-    onError: (e) => setBackupMsg({ ok: false, text: `Error en el backup: ${(e as Error).message}` }),
+    onError: (e) => { setBackupMsg({ ok: false, text: `Error en el backup: ${(e as Error).message}` }); toast.error(`Error en el backup: ${(e as Error).message}`); },
   });
 
   const test = useMutation({
     mutationFn: (to: string) => apiPost<{ message: string }>("/api/settings/test", { to }),
-    onSuccess: (d) => setMsg({ ok: true, text: d.message }),
-    onError: (e) => setMsg({ ok: false, text: (e as Error).message }),
+    onSuccess: (d) => { setMsg({ ok: true, text: d.message }); toast.success(d.message); },
+    onError: (e) => { setMsg({ ok: false, text: (e as Error).message }); toast.error((e as Error).message); },
   });
 
   const f = form ?? settings?.smtp ?? EMPTY_SMTP();
   const set = (k: keyof SmtpSettings, v: string | number | boolean) => setForm({ ...f, [k]: v });
   const cf = centerForm ?? settings?.center ?? { ...defaultCenterSettings };
   const setC = (k: keyof CenterSettings, v: string) => setCenterForm({ ...cf, [k]: v });
+
+  /** Lee el logo como data-URI (imagen embebida), limitado a 500 KB y solo imágenes. */
+  const onLogoFile = (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("El logo debe ser una imagen (PNG, JPG, SVG…)");
+      return;
+    }
+    if (file.size > 500 * 1024) {
+      toast.error("El logo no puede superar 500 KB");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setC("logo", String(reader.result ?? ""));
+    reader.readAsDataURL(file);
+  };
 
   return (
     <div>
@@ -110,6 +134,40 @@ export default function Settings() {
               <Field label="Responsable técnico">
                 <input className={inputCls} value={cf.techManager} onChange={(e) => setC("techManager", e.target.value)} placeholder="Ing. Jefe de Servicio" />
               </Field>
+            </div>
+            <div className="flex items-center gap-4">
+              {cf.logo ? (
+                <img src={cf.logo} alt="Logo del centro" className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5" />
+              ) : (
+                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-300">
+                  <ImagePlus size={20} />
+                </div>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50">
+                  <ImagePlus size={14} /> Subir logo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) onLogoFile(file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {cf.logo && (
+                  <button
+                    type="button"
+                    onClick={() => setC("logo", "")}
+                    className="inline-flex w-fit items-center gap-1 text-xs text-rose-600 hover:underline"
+                  >
+                    <Trash2 size={12} /> Quitar logo
+                  </button>
+                )}
+                <p className="text-[11px] text-slate-400">PNG, JPG o SVG · máx. 500 KB. Se mostrará en la barra lateral.</p>
+              </div>
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-600">
               <input
@@ -229,6 +287,7 @@ export default function Settings() {
 /** Enlaces de auditoría externa (solo lectura, caducables). */
 function ShareLinksCard() {
   const qc = useQueryClient();
+  const toast = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -246,8 +305,9 @@ function ShareLinksCard() {
     onSuccess: () => {
       inval();
       setMsg({ ok: true, text: "Enlace revocado: ya no será accesible." });
+      toast.success("Enlace revocado");
     },
-    onError: (e) => setMsg({ ok: false, text: (e as Error).message }),
+    onError: (e) => { setMsg({ ok: false, text: (e as Error).message }); toast.error((e as Error).message); },
   });
 
   const copy = async (token: string) => {
@@ -255,8 +315,10 @@ function ShareLinksCard() {
     try {
       await navigator.clipboard.writeText(url);
       setMsg({ ok: true, text: "Enlace copiado al portapapeles." });
+      toast.success("Enlace copiado al portapapeles");
     } catch {
       setMsg({ ok: true, text: url });
+      toast.info("Copiado manualmente: enlace mostrado abajo");
     }
   };
 

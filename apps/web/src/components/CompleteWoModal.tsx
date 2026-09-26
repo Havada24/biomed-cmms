@@ -5,6 +5,7 @@ import type { PublicSettings, WorkOrder, WorkOrderDetail, WoChecklistItem } from
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
 import { Button, Field, inputCls, Modal } from "./ui";
+import { useToast } from "./Toast";
 import SignaturePad from "./SignaturePad";
 
 const MIN_STROKES = 2;
@@ -21,6 +22,7 @@ interface Props {
 export default function CompleteWoModal({ wo, onClose }: Props) {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const [checks, setChecks] = useState<WoChecklistItem[]>([]);
   const [newCheck, setNewCheck] = useState("");
   const [resolution, setResolution] = useState(wo.resolution ?? "");
@@ -69,9 +71,10 @@ export default function CompleteWoModal({ wo, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
       qc.invalidateQueries({ queryKey: ["equipment"] });
+      toast.success(`OT #${wo.id} cerrada y firmada`);
       onClose();
     },
-    onError: (e) => setWarning(e instanceof Error ? e.message : "No se pudo cerrar la OT"),
+    onError: (e) => { setWarning(e instanceof Error ? e.message : "No se pudo cerrar la OT"); toast.error(e instanceof Error ? e.message : "No se pudo cerrar la OT"); },
   });
 
   const pending = checks.filter((c) => !c.done).length;
