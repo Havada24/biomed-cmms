@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now, addDays } from "../db/client.ts";
 import { equipment, workOrders, testResults, serviceRequests, pmSchedules } from "../db/schema.ts";
@@ -7,8 +7,23 @@ import { equipmentInputSchema } from "@biomed/shared";
 import { requireAuth, requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
+// Columnas ordenables del listado (whitelist: nunca se interpola entrada del usuario)
+const SORTABLE_KEYS = ["name", "brand", "model", "department", "riskClass", "status", "serial"] as const;
+const SORTABLE = {
+  name: equipment.name,
+  brand: equipment.brand,
+  model: equipment.model,
+  department: equipment.department,
+  riskClass: equipment.riskClass,
+  status: equipment.status,
+  serial: equipment.serial,
+} as const;
+
 export async function equipmentRoutes(app: FastifyInstance) {
-  // Listado con búsqueda y filtros (por defecto oculta los equipos dados de baja)
+  // Listado con búsqueda y filtros (por defecto oculta los equipos dados de baja).
+  // Paginación server-side cuando se pasa `page`; sin `page` devuelve el array
+  // completo con el orden histórico (departamento + nombre) para los selects
+  // y flujos que necesitan todo el catálogo.
   app.get("/api/equipment", { preHandler: requireAuth }, async (req) => {
     const q = z.object({
       q: z.string().optional(),
@@ -17,6 +32,10 @@ export async function equipmentRoutes(app: FastifyInstance) {
       riskClass: z.string().optional(),
       // "false" permanece false en vez de pasar a true (z.coerce.boolean)
       includeBaja: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+      page: z.coerce.number().int().min(1).optional(),
+      pageSize: z.coerce.number().int().min(1).max(500).default(50),
+      sort: z.string().optional(),
+      dir: z.enum(["asc", "desc"]).default("asc"),
     }).parse(req.query);
 
     const conds = [];
@@ -38,8 +57,29 @@ export async function equipmentRoutes(app: FastifyInstance) {
     if (q.status) conds.push(eq(equipment.status, q.status as never));
     if (q.riskClass) conds.push(eq(equipment.riskClass, q.riskClass as never));
 
-    const rows = conds.length ? db.select().from(equipment).where(and(...conds)).all() : db.select().from(equipment).all();
-    return rows.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
+    const base = conds.length ? db.select().from(equipment).where(and(...conds)) : db.select().from(equipment);
+    const validSort = q.sort && (SORTABLE_KEYS as readonly string[]).includes(q.sort);
+    const order = validSort
+      ? q.dir === "desc"
+        ? desc(SORTABLE[q.sort as (typeof SORTABLE_KEYS)[number]])
+        : asc(SORTABLE[q.sort as (typeof SORTABLE_KEYS)[number]])
+      : null;
+
+    // Sin `page`: forma legacy, array completo con el orden histórico
+    if (q.page == null) {
+      const rows = base.all();
+      return rows.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
+    }
+
+    const countBase = db
+      .select({ n: sql<number>`count(*)` })
+      .from(equipment)
+      .where(conds.length ? and(...conds) : undefined);
+    const total = countBase.get()?.n ?? 0;
+    const items = order
+      ? base.orderBy(order).limit(q.pageSize).offset((q.page - 1) * q.pageSize).all()
+      : base.orderBy(asc(equipment.department), asc(equipment.name)).limit(q.pageSize).offset((q.page - 1) * q.pageSize).all();
+    return { items, total, page: q.page, pageSize: q.pageSize };
   });
 
   // Departamentos disponibles (para filtros)

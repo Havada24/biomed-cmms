@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { equipment, parts, partUsages, workOrders } from "../db/schema.ts";
@@ -8,15 +8,51 @@ import { requireRole } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { notifyInApp } from "../lib/notify.ts";
 
+const SORTABLE = {
+  name: parts.name,
+  category: parts.category,
+  stock: parts.stock,
+  minStock: parts.minStock,
+  unitCost: parts.unitCost,
+  location: parts.location,
+} as const;
+
 export async function partRoutes(app: FastifyInstance) {
-  // Listado de repuestos con stock y alerta de mínimo
+  // Listado de repuestos con stock y alerta de mínimo. Paginación server-side
+  // cuando se pasa `page` (responde también `lowTotal`, el total de bajo stock
+  // para la insignia de la cabecera); sin `page` devuelve el array completo.
   app.get("/api/parts", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
-    const q = z.object({ low: z.enum(["true", "false"]).transform((v) => v === "true").optional() }).parse(req.query);
-    const rows = db.select().from(parts).all();
-    const mapped = rows.map((r) => ({ ...r, lowStock: r.stock <= r.minStock }));
-    return mapped
-      .filter((r) => !q.low || r.lowStock)
-      .sort((a, b) => (a.stock - a.minStock) - (b.stock - b.minStock));
+    const q = z.object({
+      low: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+      page: z.coerce.number().int().min(1).optional(),
+      pageSize: z.coerce.number().int().min(1).max(500).default(50),
+      sort: z.enum(Object.keys(SORTABLE) as [string, ...string[]]).optional(),
+      dir: z.enum(["asc", "desc"]).default("asc"),
+    }).parse(req.query);
+
+    const base = db.select().from(parts).all();
+    const mapped = base.map((r) => ({ ...r, lowStock: r.stock <= r.minStock }));
+    const filtered = mapped.filter((r) => !q.low || r.lowStock);
+    const lowTotal = mapped.filter((r) => r.lowStock).length;
+
+    // Sin `page`: forma legacy, array completo ordenado por margen de stock
+    if (q.page == null) {
+      return filtered.sort((a, b) => (a.stock - a.minStock) - (b.stock - b.minStock));
+    }
+
+    const sorted = q.sort
+      ? filtered.slice().sort((a, b) => {
+          const col = q.sort!;
+          const av = a[col as keyof typeof a];
+          const bv = b[col as keyof typeof b];
+          const cmp = typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv), "es");
+          return q.dir === "desc" ? -cmp : cmp;
+        })
+      : filtered.sort((a, b) => (a.stock - a.minStock) - (b.stock - b.minStock));
+
+    const total = filtered.length;
+    const items = sorted.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
+    return { items, total, page: q.page, pageSize: q.pageSize, lowTotal };
   });
 
   app.post("/api/parts", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
