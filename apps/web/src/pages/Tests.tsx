@@ -319,7 +319,7 @@ function TemplateRunModal({ onClose, onDone }: { onClose: () => void; onDone: ()
         {tmplLoading && <p className="text-sm text-slate-400">Cargando plantillas…</p>}
 
         {template && (
-          <div className="overflow-hidden rounded-lg border border-slate-200">
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
             <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
               {template.name}
               {template.description && <span className="ml-2 font-normal normal-case text-slate-400">{template.description}</span>}

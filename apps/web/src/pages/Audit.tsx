@@ -54,6 +54,7 @@ export default function Audit() {
         <EmptyState message="Sin entradas de auditoría con ese filtro." />
       ) : (
         <Card>
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -80,6 +81,7 @@ export default function Audit() {
               ))}
             </tbody>
           </table>
+          </div>
           {data && <Pagination page={data.page} total={data.total} pageSize={data.pageSize} onChange={setPage} />}
         </Card>
       )}

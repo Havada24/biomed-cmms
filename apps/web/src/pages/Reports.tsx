@@ -235,6 +235,7 @@ function AnualRd1616Card() {
         Equipos electromédicos verificados en el año en curso por servicio (RD 1616/2009, art. 12 · verificación periódica). Útil para
         justificar el cumplimiento del plan anual ante el órgano competente.
       </p>
+      <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
           <tr>
@@ -268,6 +269,7 @@ function AnualRd1616Card() {
           </tr>
         </tfoot>
       </table>
+      </div>
     </Card>
   );
 }

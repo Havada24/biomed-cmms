@@ -148,6 +148,7 @@ export default function Calibration() {
         ) : eventsData.events.length === 0 ? (
           <EmptyState message="Sin eventos de calibración registrados." />
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -195,6 +196,7 @@ export default function Calibration() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Modal>
 

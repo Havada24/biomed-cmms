@@ -121,6 +121,7 @@ export default function Certificates() {
             <p className="text-sm font-bold text-slate-900">Libro de certificados</p>
             <p className="text-xs text-slate-500">Biomed CMMS · UNE-EN 62353 · RD 1616/2009 · ISO 9001 · generado el {new Date().toLocaleDateString("es-ES")}</p>
           </div>
+          <div className="overflow-x-auto print:overflow-visible">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -165,6 +166,7 @@ export default function Certificates() {
               ))}
             </tbody>
           </table>
+          </div>
           {book && <Pagination page={book.page} total={book.total} pageSize={book.pageSize} onChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
         </div>
       )}

@@ -40,12 +40,24 @@ export async function backupDatabase(): Promise<{ path: string; size: number; ve
 
   await sqlite.backup(file);
 
-  // Retención: elimina backups antiguos
+  // Retención: elimina backups antiguos (y sus artefactos WAL/SHM huérfanos)
+  const nowMs = Date.now();
   for (const f of fs.readdirSync(BACKUP_DIR)) {
     const p = path.join(BACKUP_DIR, f);
     try {
       const st = fs.statSync(p);
-      if (st.isFile() && f.endsWith(".db") && Date.now() - st.mtimeMs > RETENTION_MS) {
+      if (!st.isFile()) continue;
+      // Limpia los ficheros auxiliares de WAL cuya copia base ya no existe o es antigua
+      const isSidecar = /-wal$|-shm$/.test(f);
+      const base = f.replace(/-wal$|-shm$/, "");
+      if (isSidecar) {
+        const basePath = path.join(BACKUP_DIR, base);
+        if (!fs.existsSync(basePath) || nowMs - fs.statSync(basePath).mtimeMs > RETENTION_MS) {
+          fs.unlinkSync(p);
+        }
+        continue;
+      }
+      if (f.endsWith(".db") && nowMs - st.mtimeMs > RETENTION_MS) {
         fs.unlinkSync(p);
       }
     } catch {

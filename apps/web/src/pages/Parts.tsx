@@ -319,6 +319,7 @@ function UsageHistory({ part }: { part: Part }) {
   if (isLoading) return <p className="text-sm text-slate-400">Cargando…</p>;
   if (!usages || usages.length === 0) return <EmptyState message="Sin consumos registrados para este repuesto." />;
   return (
+    <div className="overflow-x-auto">
     <table className="w-full text-left text-sm">
       <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
         <tr><th className="px-3 py-2">Fecha</th><th className="px-3 py-2">Cantidad</th><th className="px-3 py-2">OT</th><th className="px-3 py-2">Operador</th><th className="px-3 py-2">Nota</th></tr>
@@ -335,6 +336,7 @@ function UsageHistory({ part }: { part: Part }) {
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 

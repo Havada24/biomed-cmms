@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Moon, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users } from "lucide-react";
+import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Menu, Moon, Package, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users, X } from "lucide-react";
 import type { PublicSettings } from "@biomed/shared";
 import { useAuth } from "../auth";
 import { humanize, Badge, Button, Field, inputCls, Modal } from "./ui";
@@ -39,31 +39,63 @@ export default function Layout() {
   const { theme, toggle } = useTheme();
   const showAdmin = hasRole("admin");
   const [passOpen, setPassOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  // Al navegar (móvil) el drawer se cierra solo
+  const closeOnNav = () => setMobileOpen(false);
   const { data: pub } = useQuery({
     queryKey: ["settings-public"],
     queryFn: () => apiGet<PublicSettings>("/api/settings/public"),
   });
   const logo = pub?.center.logo;
   return (
-    <div className="flex min-h-screen">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-300 dark:border-slate-800">
+    <div className="min-h-screen lg:flex">
+      {/* Barra superior en móvil/tablet */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white lg:hidden">
+        <button onClick={() => setMobileOpen(true)} aria-label="Abrir menú de navegación" className="rounded-lg p-1.5 hover:bg-slate-800">
+          <Menu size={22} />
+        </button>
+        <div className="flex min-w-0 items-center gap-2">
+          {logo ? (
+            <img src={logo} alt="Logo del centro" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
+          ) : (
+            <HeartPulse className="text-emerald-400" size={20} />
+          )}
+          <p className="truncate font-bold leading-tight">Biomed CMMS</p>
+        </div>
+        <NotificationBell />
+      </header>
+
+      {/* Overlay del drawer en móvil */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 bg-slate-900/60 lg:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200 bg-slate-900 text-slate-300 transition-transform duration-200 dark:border-slate-800 lg:static lg:z-auto lg:w-60 lg:shrink-0 lg:translate-x-0 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
         <div className="flex items-center gap-2 px-5 py-5">
           {logo ? (
             <img src={logo} alt="Logo del centro" className="h-11 w-11 shrink-0 rounded-lg object-contain" />
           ) : (
             <HeartPulse className="text-emerald-400" size={26} />
           )}
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="font-bold leading-tight text-white">Biomed CMMS</p>
-            <p className="text-[11px] text-slate-400">{pub?.center.hospitalName && pub.center.hospitalName.length > 24 ? `${pub.center.hospitalName.slice(0, 24)}…` : pub?.center.hospitalName || "Electromedicina"}</p>
+            <p className="truncate text-[11px] text-slate-400">{pub?.center.hospitalName && pub.center.hospitalName.length > 24 ? `${pub.center.hospitalName.slice(0, 24)}…` : pub?.center.hospitalName || "Electromedicina"}</p>
           </div>
+          <button onClick={() => setMobileOpen(false)} aria-label="Cerrar menú" className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden">
+            <X size={18} />
+          </button>
         </div>
-        <nav className="mt-2 flex-1 space-y-1 px-3">
+        <nav className="mt-2 flex-1 space-y-1 overflow-y-auto px-3">
           {nav.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
+              onClick={closeOnNav}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
                   isActive ? "bg-slate-700 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
@@ -81,6 +113,7 @@ export default function Layout() {
                 <NavLink
                   key={to}
                   to={to}
+                  onClick={closeOnNav}
                   className={({ isActive }) =>
                     `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
                       isActive ? "bg-slate-700 text-white" : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
@@ -115,12 +148,12 @@ export default function Layout() {
           </button>
         </div>
       </aside>
-      <main className="flex-1 overflow-x-hidden">
+      <main className="min-w-0 flex-1 overflow-x-hidden">
         <AlertStrip />
-        <div className="mx-auto max-w-7xl px-8 py-8">
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
         </div>
-        <div className="fixed right-6 top-6 z-40">
+        <div className="fixed right-6 top-6 z-30 hidden lg:block">
           <NotificationBell />
         </div>
       </main>
