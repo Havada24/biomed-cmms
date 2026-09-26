@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, UserCog, KeyRound } from "lucide-react";
-import type { User, UserRole } from "@biomed/shared";
+import { Building2, Plus, UserCog, KeyRound } from "lucide-react";
+import type { Center, User, UserRole } from "@biomed/shared";
 import { USER_ROLES } from "@biomed/shared";
 import { apiGet, apiPatch, apiPost } from "../api";
 import { Badge, Button, Card, Field, fmtDate, humanize, inputCls, Modal, PageHeader } from "../components/ui";
@@ -15,6 +15,8 @@ export default function Users() {
   const [resetFor, setResetFor] = useState<User | null>(null);
 
   const { data: users, isLoading } = useQuery({ queryKey: ["users"], queryFn: () => apiGet<User[]>("/api/users") });
+  const { data: centers } = useQuery({ queryKey: ["centers"], queryFn: () => apiGet<Center[]>("/api/centers") });
+  const centerName = useMemo(() => new Map((centers ?? []).map((c) => [c.id, c.name])), [centers]);
   const { sorted: rows, sortKey, dir, toggle } = useSortableRows(users ?? [], { key: "name" });
 
   const patch = useMutation({
@@ -45,6 +47,7 @@ export default function Users() {
                   <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Usuario</SortableTh>
                   <SortableTh k="email" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Email</SortableTh>
                   <SortableTh k="role" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Rol</SortableTh>
+                  <SortableTh k="centerId" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Centro</SortableTh>
                   <SortableTh k="active" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Acceso</SortableTh>
                   <SortableTh k="createdAt" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Alta</SortableTh>
                   <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-400">Acciones</th>
@@ -68,6 +71,17 @@ export default function Users() {
                       >
                         {USER_ROLES.map((r) => <option key={r} value={r}>{humanize(r)}</option>)}
                       </select>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {u.superadmin ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+                          <Building2 size={12} /> Global
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                          <Building2 size={12} /> {centerName.get(u.centerId ?? 0) ?? "—"}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5">
                       <button

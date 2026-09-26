@@ -15,9 +15,27 @@ export const userSchema = z.object({
   email: z.string().email(),
   role: z.enum(USER_ROLES),
   active: z.boolean(),
+  centerId: z.number().int().nullable(),
+  superadmin: z.boolean(),
   createdAt: z.string(),
 });
 export type User = z.infer<typeof userSchema>;
+
+// ── Centros (multi‑centro, tanda 5) ───────────────────────────────
+export const centerSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  code: z.string(),
+  active: z.boolean(),
+  createdAt: z.string(),
+});
+export type Center = z.infer<typeof centerSchema>;
+
+export const centerInputSchema = z.object({
+  name: z.string().min(2).max(120),
+  code: z.string().min(2).max(40).regex(/^[a-z0-9_-]+$/, "El código solo admite minúsculas, números, guiones y guion bajo"),
+});
+export type CenterInput = z.infer<typeof centerInputSchema>;
 
 export const loginRequestSchema = z.object({
   email: z.string().email().max(255),

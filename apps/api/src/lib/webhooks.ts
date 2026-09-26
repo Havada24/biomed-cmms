@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, now } from "../db/client.ts";
 import { webhookSubscriptions } from "../db/schema.ts";
 
@@ -91,10 +91,20 @@ function record(s: SubscriptionRow, d: Delivery) {
   }
 }
 
-/** Envía un evento a todas las suscripciones activas que lo tengan marcado. */
-export async function triggerWebhooks(event: WebhookEvent, payload: Record<string, unknown>): Promise<void> {
+/**
+ * Envía un evento a las suscripciones activas del centro indicado que lo tengan
+ * marcado. `centerId` nulo dispara en todos los centros (útil para acciones
+ * globales de superadmin); los eventos de negocio siempre pasan su centro.
+ */
+export async function triggerWebhooks(
+  event: WebhookEvent,
+  payload: Record<string, unknown>,
+  centerId?: number | null
+): Promise<void> {
   let subs: SubscriptionRow[];
   try {
+    const conds = [eq(webhookSubscriptions.active, true)];
+    if (centerId != null) conds.push(eq(webhookSubscriptions.centerId, centerId));
     subs = db
       .select({
         id: webhookSubscriptions.id,
@@ -105,7 +115,7 @@ export async function triggerWebhooks(event: WebhookEvent, payload: Record<strin
         failedCount: webhookSubscriptions.failedCount,
       })
       .from(webhookSubscriptions)
-      .where(eq(webhookSubscriptions.active, true))
+      .where(and(...conds))
       .all();
   } catch {
     return;

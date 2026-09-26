@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { parts, purchaseOrders } from "../db/schema.ts";
 import { purchaseOrderInputSchema } from "@biomed/shared";
-import { requireRole } from "../auth.ts";
+import { requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 /**
@@ -22,6 +22,11 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
       })
       .parse(req.query);
 
+    const conds = [];
+    if (q.state) conds.push(eq(purchaseOrders.state, q.state));
+    conds.push(scopeByCenter(parts.centerId, req));
+    const scope = conds.length ? and(...conds) : undefined;
+
     const base = db
       .select({
         id: purchaseOrders.id,
@@ -36,15 +41,16 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
         receivedAt: purchaseOrders.receivedAt,
       })
       .from(purchaseOrders)
-      .innerJoin(parts, eq(purchaseOrders.partId, parts.id));
+      .innerJoin(parts, eq(purchaseOrders.partId, parts.id))
+      .where(scope);
 
-    const scoped = q.state ? base.where(eq(purchaseOrders.state, q.state)) : base;
     const countBase = db
       .select({ n: sql<number>`count(*)` })
       .from(purchaseOrders)
-      .innerJoin(parts, eq(purchaseOrders.partId, parts.id));
-    const total = (q.state ? countBase.where(eq(purchaseOrders.state, q.state)) : countBase).get()?.n ?? 0;
-    const items = scoped
+      .innerJoin(parts, eq(purchaseOrders.partId, parts.id))
+      .where(scope);
+    const total = countBase.get()?.n ?? 0;
+    const items = base
       .orderBy(desc(purchaseOrders.createdAt))
       .limit(q.pageSize)
       .offset((q.page - 1) * q.pageSize)
@@ -53,10 +59,12 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/purchase-orders", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = purchaseOrderInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const part = db.select().from(parts).where(eq(parts.id, body.data.partId)).get();
     if (!part) return reply.code(400).send({ error: "Repuesto inexistente" });
+    if (req.centerId != null && part.centerId !== req.centerId) return reply.code(400).send({ error: "El repuesto no pertenece a este centro" });
 
     const row = db
       .insert(purchaseOrders)
@@ -82,6 +90,9 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const po = db.select().from(purchaseOrders).where(eq(purchaseOrders.id, id)).get();
     if (!po) return reply.code(404).send({ error: "Pedido no encontrado" });
+    const part = db.select().from(parts).where(eq(parts.id, po.partId)).get();
+    if (!part) return reply.code(404).send({ error: "Pedido no encontrado" });
+    if (req.centerId != null && part.centerId !== req.centerId) return reply.code(404).send({ error: "Pedido no encontrado" });
     if (po.state !== "pedido") return reply.code(409).send({ error: "El pedido ya no está en estado pendiente" });
 
     const receivedAt = now();
@@ -101,6 +112,9 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const po = db.select().from(purchaseOrders).where(eq(purchaseOrders.id, id)).get();
     if (!po) return reply.code(404).send({ error: "Pedido no encontrado" });
+    const part = db.select().from(parts).where(eq(parts.id, po.partId)).get();
+    if (!part) return reply.code(404).send({ error: "Pedido no encontrado" });
+    if (req.centerId != null && part.centerId !== req.centerId) return reply.code(404).send({ error: "Pedido no encontrado" });
     if (po.state !== "pedido") return reply.code(409).send({ error: "El pedido ya no está en estado pendiente" });
     db.update(purchaseOrders).set({ state: "cancelado" }).where(eq(purchaseOrders.id, id)).run();
     audit(req.authUser!.name, "pedido_cancelado", "part", po.partId, { orderId: id });

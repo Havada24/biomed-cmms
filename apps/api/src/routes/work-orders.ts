@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { equipment, woChecklistItems, workOrders } from "../db/schema.ts";
 import { workOrderInputSchema, WORK_ORDER_STATUS } from "@biomed/shared";
-import { requireAuth, requireRole } from "../auth.ts";
+import { requireAuth, requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { getFlag } from "../lib/settings.ts";
 import { sendPushToAssignees } from "../lib/push.ts";
@@ -49,6 +49,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
     if (q.status) conds.push(eq(workOrders.status, q.status as never));
     if (q.type) conds.push(eq(workOrders.type, q.type as never));
     if (q.equipmentId) conds.push(eq(workOrders.equipmentId, q.equipmentId));
+    conds.push(scopeByCenter(workOrders.centerId, req));
     if (q.q) {
       const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       conds.push(
@@ -77,10 +78,12 @@ export async function workOrderRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/work-orders", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = workOrderInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+    if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
     const row = db
       .insert(workOrders)
       .values({
@@ -89,6 +92,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
         priority: body.data.priority ?? "media",
         source: body.data.source ?? "manual",
         openedBy: req.authUser!.name,
+        centerId: req.centerId!,
         createdAt: now(),
       })
       .returning()
@@ -126,6 +130,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const existing = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "OT no encontrada" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "OT no encontrada" });
 
     const closed = body.data.status === "completada" || body.data.status === "cancelada";
     const row = db
@@ -152,7 +157,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
   // Detalle de OT con su checklist
   app.get("/api/work-orders/:id", { preHandler: requireAuth }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
-    const row = db.select({ ...woColumns, equipmentName: equipment.name }).from(workOrders).innerJoin(equipment, eq(workOrders.equipmentId, equipment.id)).where(eq(workOrders.id, id)).get();
+    const row = db.select({ ...woColumns, equipmentName: equipment.name }).from(workOrders).innerJoin(equipment, eq(workOrders.equipmentId, equipment.id)).where(and(eq(workOrders.id, id), scopeByCenter(workOrders.centerId, req)!)).get();
     if (!row) return reply.code(404).send({ error: "OT no encontrada" });
     const checklist = db.select().from(woChecklistItems).where(eq(woChecklistItems.workOrderId, id)).all();
     return { ...row, checklist };
@@ -165,6 +170,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Descripción del paso requerida" });
     const wo = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
     if (!wo) return reply.code(404).send({ error: "OT no encontrada" });
+    if (req.centerId != null && wo.centerId !== req.centerId) return reply.code(404).send({ error: "OT no encontrada" });
     const row = db.insert(woChecklistItems).values({ workOrderId: id, label: body.data.label, done: false, note: null }).returning().get();
     return reply.code(201).send(row);
   });
@@ -185,6 +191,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos incompletos para cerrar la OT", details: body.error.flatten() });
     const wo = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
     if (!wo) return reply.code(404).send({ error: "OT no encontrada" });
+    if (req.centerId != null && wo.centerId !== req.centerId) return reply.code(404).send({ error: "OT no encontrada" });
     if (wo.status === "completada" || wo.status === "cancelada") {
       return reply.code(409).send({ error: "La OT ya está cerrada" });
     }
@@ -208,7 +215,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
     }
 
     // Flag configurable: si el centro lo exige, no se puede cerrar con pasos pendientes
-    if (getFlag("requerir_checklist_cierre", false)) {
+    if (getFlag("requerir_checklist_cierre", false, req.centerId)) {
       const allChecklist = db.select().from(woChecklistItems).where(eq(woChecklistItems.workOrderId, id)).all();
       const submittedIds = new Set((body.data.checks ?? []).map((c) => c.id));
       const pendientes = allChecklist.filter((c) => {
@@ -260,16 +267,20 @@ export async function workOrderRoutes(app: FastifyInstance) {
       hours: body.data.hours ?? null,
       signedHash: signedHash.slice(0, 16),
     });
-    void triggerWebhooks("wo.completed", {
-      workOrderId: id,
-      equipmentId: wo.equipmentId,
-      type: wo.type,
-      status: "completada",
-      closedAt,
-      operator: req.authUser!.name,
-      cost: body.data.cost ?? null,
-      hours: body.data.hours ?? null,
-    });
+    void triggerWebhooks(
+      "wo.completed",
+      {
+        workOrderId: id,
+        equipmentId: wo.equipmentId,
+        type: wo.type,
+        status: "completada",
+        closedAt,
+        operator: req.authUser!.name,
+        cost: body.data.cost ?? null,
+        hours: body.data.hours ?? null,
+      },
+      wo.centerId
+    );
     return { ...row, signedHash };
   });
 
@@ -291,11 +302,12 @@ export async function workOrderRoutes(app: FastifyInstance) {
     const errors: Array<{ id: number; error: string }> = [];
 
     // Flag configurable: en lote solo se cierran OTs con checklist completo
-    const requerirChecklist = getFlag("requerir_checklist_cierre", false);
+    const requerirChecklist = getFlag("requerir_checklist_cierre", false, req.centerId);
 
     for (const id of body.data.ids) {
       const wo = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
       if (!wo) { errors.push({ id, error: "No existe" }); continue; }
+      if (req.centerId != null && wo.centerId !== req.centerId) { errors.push({ id, error: "De otro centro" }); continue; }
       if (wo.status === "completada" || wo.status === "cancelada") { errors.push({ id, error: "Ya está cerrada" }); continue; }
 
       if (requerirChecklist) {
@@ -339,17 +351,21 @@ export async function workOrderRoutes(app: FastifyInstance) {
         hours: body.data.hours ?? null,
         signedHash: signedHash.slice(0, 16),
       });
-      void triggerWebhooks("wo.completed", {
-        workOrderId: id,
-        equipmentId: wo.equipmentId,
-        type: wo.type,
-        status: "completada",
-        closedAt,
-        operator: req.authUser!.name,
-        cost: body.data.cost ?? null,
-        hours: body.data.hours ?? null,
-        mode: "lote",
-      });
+      void triggerWebhooks(
+        "wo.completed",
+        {
+          workOrderId: id,
+          equipmentId: wo.equipmentId,
+          type: wo.type,
+          status: "completada",
+          closedAt,
+          operator: req.authUser!.name,
+          cost: body.data.cost ?? null,
+          hours: body.data.hours ?? null,
+          mode: "lote",
+        },
+        wo.centerId
+      );
       okIds.push(id);
     }
 
@@ -366,6 +382,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Motivo de cancelación requerido" });
     const existing = db.select().from(workOrders).where(eq(workOrders.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "OT no encontrada" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "OT no encontrada" });
     if (existing.status === "completada" || existing.status === "cancelada") {
       return reply.code(409).send({ error: "La OT ya está cerrada" });
     }

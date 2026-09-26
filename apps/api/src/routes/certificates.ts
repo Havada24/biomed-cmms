@@ -38,6 +38,18 @@ function entityOf(type: "verificacion" | "calibracion", refId: number): { entity
   return { entityName: inst ? `${inst.name} (serie ${inst.serial})` : `Instrumento #${ev.instrumentId}` };
 }
 
+/** Centro al que pertenece la entidad referenciada por un certificado. */
+function entityCenter(type: "verificacion" | "calibracion", refId: number): number | null {
+  if (type === "verificacion") {
+    const t = db.select({ equipmentId: testResults.equipmentId }).from(testResults).where(eq(testResults.id, refId)).get();
+    if (!t) return null;
+    return db.select({ centerId: equipment.centerId }).from(equipment).where(eq(equipment.id, t.equipmentId)).get()?.centerId ?? null;
+  }
+  const ev = db.select({ instrumentId: calibrationEvents.instrumentId }).from(calibrationEvents).where(eq(calibrationEvents.id, refId)).get();
+  if (!ev) return null;
+  return db.select({ centerId: calibrationInstruments.centerId }).from(calibrationInstruments).where(eq(calibrationInstruments.id, ev.instrumentId)).get()?.centerId ?? null;
+}
+
 /** Numeración de certificado por equipo: VER-{inv}-{año}-{NNN} / CAL-{serie}-{año}-{NNN}. */
 function buildRefNo(type: "verificacion" | "calibracion", refId: number): string {
   const year = new Date().getFullYear();
@@ -78,7 +90,10 @@ export async function certificateRoutes(app: FastifyInstance) {
       .safeParse(req.query);
     if (!q.success) return [];
     const rows = db.select().from(certificates).where(eq(certificates.type, q.data.type)).all();
-    return rows.filter((c) => c.refId === q.data.refId).map(toPublic).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return rows
+      .filter((c) => c.refId === q.data.refId)
+      .filter((c) => req.centerId == null || entityCenter(c.type, c.refId) === req.centerId)
+      .map(toPublic).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   });
 
   // Libro de certificados: listado completo paginado con la entidad asociada
@@ -94,6 +109,7 @@ export async function certificateRoutes(app: FastifyInstance) {
 
     let rows = db.select().from(certificates).orderBy(desc(certificates.createdAt)).all();
     if (q.type) rows = rows.filter((c) => c.type === q.type);
+    rows = rows.filter((c) => req.centerId == null || entityCenter(c.type, c.refId) === req.centerId);
     const withEntity = rows.map((c) => ({ ...toPublic(c), entityName: entityOf(c.type, c.refId)?.entityName ?? null }));
     const needle = q.q?.toLowerCase();
     const filtered = needle ? withEntity.filter((r) => (r.entityName ?? "").toLowerCase().includes(needle) || (r.refNo ?? "").toLowerCase().includes(needle) || r.signer.toLowerCase().includes(needle)) : withEntity;
@@ -114,6 +130,9 @@ export async function certificateRoutes(app: FastifyInstance) {
       })
       .safeParse({ type: fieldValue(part.fields.type), refId: fieldValue(part.fields.refId), signer: fieldValue(part.fields.signer) });
     if (!meta.success) return reply.code(400).send({ error: "Faltan type/refId/signer" });
+    if (req.centerId != null && entityCenter(meta.data.type, meta.data.refId) !== req.centerId) {
+      return reply.code(404).send({ error: "La entidad de referencia no pertenece a este centro" });
+    }
 
     const storedName = `cert-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.pdf`;
     const buf = await part.toBuffer();
@@ -147,6 +166,7 @@ export async function certificateRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const row = db.select().from(certificates).where(eq(certificates.id, id)).get();
     if (!row) return reply.code(404).send({ error: "Certificado no encontrado" });
+    if (req.centerId != null && entityCenter(row.type, row.refId) !== req.centerId) return reply.code(404).send({ error: "Certificado no encontrado" });
     try {
       await fs.promises.unlink(path.join(uploadsDir, row.storedName));
     } catch {
@@ -165,8 +185,9 @@ export async function certificateRoutes(app: FastifyInstance) {
 
     const row = db.select().from(certificates).where(eq(certificates.id, id)).get();
     if (!row) return reply.code(404).send({ error: "Certificado no encontrado" });
+    if (req.centerId != null && entityCenter(row.type, row.refId) !== req.centerId) return reply.code(404).send({ error: "Certificado no encontrado" });
 
-    const smtp = await getSmtpSettings();
+    const smtp = await getSmtpSettings(req.centerId);
     if (!smtp.host) return reply.code(400).send({ error: "Configura primero un servidor SMTP (Configuración)" });
 
     const file = path.join(uploadsDir, row.storedName);

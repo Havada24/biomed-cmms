@@ -363,6 +363,62 @@ CREATE TABLE IF NOT EXISTS webhook_subscriptions (
 );`);
     },
   },
+  {
+    version: "0004",
+    name: "multi_centro",
+    up: () => {
+      // Centros: entidad raíz del multi-tenancy. El centro id 1 ("Centro
+      // principal") acoge los datos históricos; el resto se crean desde la UI.
+      sqlite.exec(`
+CREATE TABLE IF NOT EXISTS centers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);`);
+      const base = sqlite.prepare("SELECT id FROM centers WHERE id = 1").get() as { id: number } | undefined;
+      if (!base) {
+        sqlite
+          .prepare("INSERT INTO centers (id, name, code, active, created_at) VALUES (1, 'Centro principal', 'principal', 1, ?)")
+          .run(new Date().toISOString());
+      }
+      // Superadministrador global + pertenencia de los usuarios a un centro.
+      addColumnIfMissing("users", "superadmin", "superadmin INTEGER NOT NULL DEFAULT 0");
+      addColumnIfMissing("users", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      // Entidades raíz por centro (los registros existentes pasan al centro 1).
+      addColumnIfMissing("equipment", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("work_orders", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("service_requests", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("pm_schedules", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("parts", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("contracts", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("calibration_instruments", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("non_conformities", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("share_links", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("api_keys", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("webhook_subscriptions", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing("notifications", "center_id", "center_id INTEGER NOT NULL DEFAULT 1");
+      // app_settings pasa a clave compuesta (key, center_id): cada centro tiene
+      // sus propios ajustes (nombre, logo, …). SQLite no permite ALTER de PK, así
+      // que se reconstruye la tabla conservando los valores con center_id = 1.
+      const settingsCols = sqlite.prepare("PRAGMA table_info(app_settings)").all() as Array<{ name: string }>;
+      if (!settingsCols.some((c) => c.name === "center_id")) {
+        sqlite.exec(`
+ALTER TABLE app_settings RENAME TO app_settings_old;
+CREATE TABLE app_settings (
+  key TEXT NOT NULL,
+  center_id INTEGER NOT NULL DEFAULT 1,
+  value TEXT NOT NULL,
+  PRIMARY KEY (key, center_id)
+);
+INSERT INTO app_settings (key, center_id, value) SELECT key, 1, value FROM app_settings_old;
+DROP TABLE app_settings_old;
+`);
+        console.log("   + app_settings reconstruida con clave (key, center_id)");
+      }
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */

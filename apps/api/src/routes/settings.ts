@@ -1,11 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db/client.ts";
-import { notifications } from "../db/schema.ts";
+import { centers, notifications } from "../db/schema.ts";
 import { smtpSettingsSchema, centerSettingsSchema, type SmtpSettings } from "@biomed/shared";
 import { getSmtpSettings, saveSmtpSettings, sendEmail } from "../lib/mailer.ts";
 import { getCenterSettings, saveCenterSettings, getFlag, setFlag, setSetting, getSetting } from "../lib/settings.ts";
-import { requireAuth, requireRole } from "../auth.ts";
+import { requireAuth, requireRole, requireCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 /** La contraseña SMTP nunca se devuelve en claro: se enmascara en las respuestas */
@@ -13,18 +14,22 @@ const SMTP_PASS_MASK = "********";
 const maskSmtp = (s: SmtpSettings): SmtpSettings => (s.pass ? { ...s, pass: SMTP_PASS_MASK } : s);
 
 export async function settingsRoutes(app: FastifyInstance) {
-  // Configuración completa (solo admin): SMTP + centro + flags
-  app.get("/api/settings", { preHandler: requireRole("admin") }, async () => {
-    const smtp = await getSmtpSettings();
+  // Configuración completa (solo admin): SMTP + centro + flags, del centro actual
+  app.get("/api/settings", { preHandler: requireRole("admin") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
+    const centerId = req.centerId!;
+    const smtp = await getSmtpSettings(centerId);
     return {
       smtp: maskSmtp(smtp),
-      center: getCenterSettings(),
-      flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) },
-      backup: { lastAutomatic: getSetting("backup_last_automatic") },
+      center: getCenterSettings(centerId),
+      flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false, centerId) },
+      backup: { lastAutomatic: getSetting("backup_last_automatic", 1) },
     };
   });
 
   app.put("/api/settings", { preHandler: requireRole("admin") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
+    const centerId = req.centerId!;
     const body = z
       .object({
         smtp: smtpSettingsSchema.optional(),
@@ -36,36 +41,42 @@ export async function settingsRoutes(app: FastifyInstance) {
 
     if (body.data.smtp) {
       // Si el cliente devuelve el valor enmascarado, conserva la contraseña guardada
-      const existing = await getSmtpSettings();
+      const existing = await getSmtpSettings(centerId);
       const pass = body.data.smtp.pass === SMTP_PASS_MASK ? existing.pass : body.data.smtp.pass;
-      await saveSmtpSettings({ ...body.data.smtp, pass });
+      await saveSmtpSettings({ ...body.data.smtp, pass }, centerId);
     }
-    if (body.data.center) saveCenterSettings(body.data.center);
-    if (body.data.requerirChecklistCierre !== undefined) setFlag("requerir_checklist_cierre", body.data.requerirChecklistCierre);
+    if (body.data.center) saveCenterSettings(body.data.center, centerId);
+    if (body.data.requerirChecklistCierre !== undefined) setFlag("requerir_checklist_cierre", body.data.requerirChecklistCierre, centerId);
 
-    audit(req.authUser!.name, "configuración_actualizada", "settings", null, {
+    audit(req.authUser!.name, "configuración_actualizada", "settings", centerId, {
+      center: (db.select({ name: centers.name }).from(centers).where(eq(centers.id, centerId)).get()?.name ?? centerId) as unknown,
       keys: Object.keys(body.data).filter((k) => body.data[k as keyof typeof body.data] !== undefined),
     });
     return {
       ok: true,
-      smtp: maskSmtp(await getSmtpSettings()),
-      center: getCenterSettings(),
-      flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false) },
-      backup: { lastAutomatic: getSetting("backup_last_automatic") },
+      smtp: maskSmtp(await getSmtpSettings(centerId)),
+      center: getCenterSettings(centerId),
+      flags: { requerirChecklistCierre: getFlag("requerir_checklist_cierre", false, centerId) },
+      backup: { lastAutomatic: getSetting("backup_last_automatic", 1) },
     };
   });
 
   // Datos públicos para la web: centro + flags (cualquier usuario autenticado)
-  app.get("/api/settings/public", { preHandler: requireAuth }, async () => ({
-    center: getCenterSettings(),
-    requerirChecklistCierre: getFlag("requerir_checklist_cierre", false),
-  }));
+  app.get("/api/settings/public", { preHandler: requireAuth }, async (req) => {
+    // Un superadmin sin centro concreto ve los datos del centro de referencia.
+    const centerId = req.centerId ?? 1;
+    return {
+      center: getCenterSettings(centerId),
+      requerirChecklistCierre: getFlag("requerir_checklist_cierre", false, centerId),
+    };
+  });
 
   // Enviar email de prueba con la configuración guardada
   app.post("/api/settings/test", { preHandler: requireRole("admin") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = z.object({ to: z.string().email() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Email destino inválido" });
-    const smtp = await getSmtpSettings();
+    const smtp = await getSmtpSettings(req.centerId);
     if (!smtp.host) return reply.code(400).send({ error: "Configura primero un servidor SMTP antes de probar" });
     try {
       await sendEmail(smtp, body.data.to, "Prueba Biomed CMMS", "Si recibes este correo, la configuración SMTP es correcta.");
@@ -75,9 +86,10 @@ export async function settingsRoutes(app: FastifyInstance) {
     }
   });
 
-  // Registro de notificaciones (hasta 200 recientes)
-  app.get("/api/notifications", { preHandler: requireRole("admin") }, async () => {
-    const rows = db.select().from(notifications).all();
+  // Registro de notificaciones (hasta 200 recientes) del centro actual
+  app.get("/api/notifications", { preHandler: requireRole("admin") }, async (req) => {
+    const conds = req.centerId == null ? [] : [eq(notifications.centerId, req.centerId)];
+    const rows = db.select().from(notifications).where(conds.length ? and(...conds) : undefined).all();
     return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 200);
   });
 }

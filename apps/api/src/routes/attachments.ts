@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
-import { attachments } from "../db/schema.ts";
+import { attachments, equipment, workOrders } from "../db/schema.ts";
 import { requireRole } from "../auth.ts";
 
 const baseDir = process.env.BIOMED_DATA_DIR
@@ -55,6 +55,14 @@ function fieldValue(v: unknown): string {
 
 const toPublic = (r: typeof attachments.$inferSelect) => ({ ...r, url: `/uploads/${r.storedName}` });
 
+/** Centro al que pertenece la entidad adjuntada (equipos y OTs son por centro). */
+function entityCenter(entityType: "equipment" | "work_order", entityId: number): number | null {
+  if (entityType === "equipment") {
+    return db.select({ centerId: equipment.centerId }).from(equipment).where(eq(equipment.id, entityId)).get()?.centerId ?? null;
+  }
+  return db.select({ centerId: workOrders.centerId }).from(workOrders).where(eq(workOrders.id, entityId)).get()?.centerId ?? null;
+}
+
 export async function attachmentRoutes(app: FastifyInstance) {
   // Listar adjuntos de una entidad
   app.get("/api/attachments", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
@@ -62,6 +70,7 @@ export async function attachmentRoutes(app: FastifyInstance) {
       .object({ entityType: z.enum(["equipment", "work_order"]), entityId: z.coerce.number().int() })
       .safeParse(req.query);
     if (!query.success) return [];
+    if (req.centerId != null && entityCenter(query.data.entityType, query.data.entityId) !== req.centerId) return [];
     const rows = db
       .select()
       .from(attachments)
@@ -79,6 +88,9 @@ export async function attachmentRoutes(app: FastifyInstance) {
       .object({ entityType: z.enum(["equipment", "work_order"]), entityId: z.coerce.number().int() })
       .safeParse({ entityType: fieldValue(part.fields.entityType), entityId: fieldValue(part.fields.entityId) });
     if (!meta.success) return reply.code(400).send({ error: "Faltan entityType/entityId en el formulario" });
+    if (req.centerId != null && entityCenter(meta.data.entityType, meta.data.entityId) !== req.centerId) {
+      return reply.code(404).send({ error: "La entidad no pertenece a este centro" });
+    }
 
     const declared = (part.mimetype || "").toLowerCase();
     const allowed = ALLOWED_TYPES[declared];
@@ -120,6 +132,7 @@ export async function attachmentRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const row = db.select().from(attachments).where(eq(attachments.id, id)).get();
     if (!row) return reply.code(404).send({ error: "Adjunto no encontrado" });
+    if (req.centerId != null && entityCenter(row.entityType, row.entityId) !== req.centerId) return reply.code(404).send({ error: "Adjunto no encontrado" });
     try {
       await fs.promises.unlink(path.join(uploadsDir, row.storedName));
     } catch {

@@ -8,8 +8,13 @@ import type { AnualRd1616, FiabilidadRow } from "@biomed/shared";
  * equipos electromédicos por servicio y global, para el año indicado.
  * El RD exige una verificación periódica del parque; este informe lo cuantifica.
  */
-export function buildAnualRd1616(year: number): AnualRd1616 {
-  const eqs = db.select().from(equipment).all().filter((e) => e.status !== "baja");
+export function buildAnualRd1616(year: number, centerId?: number | null): AnualRd1616 {
+  const eqs = db
+    .select()
+    .from(equipment)
+    .where(centerId == null ? undefined : eq(equipment.centerId, centerId))
+    .all()
+    .filter((e) => e.status !== "baja");
   const verif = db
     .select({ equipmentId: testResults.equipmentId, testedAt: testResults.testedAt })
     .from(testResults)
@@ -40,9 +45,18 @@ export function buildAnualRd1616(year: number): AnualRd1616 {
  * MTBF (días) y MTTR (horas) desglosados por clase (alto/medio/bajo).
  * Justifica decisiones de renovación y análisis técnico-económico.
  */
-export function buildFiabilidad(): FiabilidadRow[] {
-  const eqs = db.select().from(equipment).all().filter((e) => e.status !== "baja");
-  const wos = db.select().from(workOrders).all();
+export function buildFiabilidad(centerId?: number | null): FiabilidadRow[] {
+  const eqs = db
+    .select()
+    .from(equipment)
+    .where(centerId == null ? undefined : eq(equipment.centerId, centerId))
+    .all()
+    .filter((e) => e.status !== "baja");
+  const wos = db
+    .select()
+    .from(workOrders)
+    .where(centerId == null ? undefined : eq(workOrders.centerId, centerId))
+    .all();
   const usages = db
     .select({ partId: partUsages.partId, equipmentId: partUsages.equipmentId, qty: partUsages.qty, unitCost: parts.unitCost })
     .from(partUsages)

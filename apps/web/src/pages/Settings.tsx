@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ClipboardCopy, Database, ImagePlus, KeyRound, Link2, Mail, Paperclip, Play, Plus, Save, Send, Trash2, Webhook, XCircle } from "lucide-react";
-import type { CenterSettings, Notification, ShareLink, SmtpSettings } from "@biomed/shared";
+import { Building2, ClipboardCopy, Database, ImagePlus, KeyRound, Link2, Mail, Paperclip, Play, Plus, Power, Save, Send, Trash2, Webhook, XCircle } from "lucide-react";
+import type { Center, CenterSettings, Notification, PublicSettings, ShareLink, SmtpSettings } from "@biomed/shared";
 import { defaultCenterSettings, defaultSmtpSettings } from "@biomed/shared";
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "../api";
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, getCenterId, setCenterId } from "../api";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
 import { useToast } from "../components/Toast";
+import { useAuth } from "../auth";
 
 type SettingsResponse = {
   smtp: SmtpSettings;
@@ -25,6 +26,7 @@ function fmtSize(bytes: number): string {
 export default function Settings() {
   const qc = useQueryClient();
   const toast = useToast();
+  const { isSuperadmin } = useAuth();
   const [form, setForm] = useState<SmtpSettings | null>(null);
   const [centerForm, setCenterForm] = useState<CenterSettings | null>(null);
   const [testTo, setTestTo] = useState("");
@@ -114,6 +116,8 @@ export default function Settings() {
       <PageHeader title="Configuración" subtitle="Centro sanitario, correo (SMTP), copias de seguridad, registro de notificaciones e integraciones (API pública y webhooks)." />
 
       <div className="grid gap-6 lg:grid-cols-2">
+        {isSuperadmin && <CentersCard />}
+
         <Card title="Centro sanitario" actions={<Building2 size={15} className="text-slate-300" />}>
           <p className="mb-4 text-xs text-slate-500">
             Estos datos aparecen en la cabecera de certificados e informes PDF. El nº de registro y el responsable técnico se usan en la
@@ -292,6 +296,137 @@ export default function Settings() {
         <ShareLinksCard />
       </div>
     </div>
+  );
+}
+
+/** Gestión de centros multi‑centro (solo administrador global). */
+function CentersCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [edit, setEdit] = useState<Center | null>(null);
+  const active = getCenterId();
+
+  const { data: centers } = useQuery({
+    queryKey: ["centers"],
+    queryFn: () => apiGet<Center[]>("/api/centers"),
+  });
+
+  const inval = () => qc.invalidateQueries({ queryKey: ["centers"] });
+
+  const workHere = (id: number, name: string) => {
+    setCenterId(id);
+    qc.invalidateQueries();
+    toast.success(`Mostrando el centro: ${name}`);
+  };
+
+  const toggleActive = useMutation({
+    mutationFn: ({ id, active: next }: { id: number; active: boolean }) => apiPatch<Center>(`/api/centers/${id}`, { active: next }),
+    onSuccess: () => { inval(); toast.success("Centro actualizado"); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
+  return (
+    <Card title="Centros (multi‑centro)" actions={<Building2 size={15} className="text-slate-300" />}>
+      <p className="mb-3 text-xs text-slate-500">
+        Cada centro tiene sus equipos, OTs, repuestos y ajustes propios. Como administrador global puedes cambiar de centro desde la barra
+        lateral (o ver todos) y dar de alta o editar los centros del sistema.
+      </p>
+      <div className="mb-4">
+        <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Crear centro</Button>
+      </div>
+
+      {!centers || centers.length === 0 ? (
+        <EmptyState message="Sin centros. Crea el primero para empezar a operar." />
+      ) : (
+        <ul className="space-y-2">
+          {centers.map((c) => (
+            <li key={c.id} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-slate-700">
+                    {c.name}
+                    {active === c.id && <span className="ml-2"><Badge status="operativo">Activo ahora</Badge></span>}
+                  </p>
+                  <p className="font-mono text-[11px] text-slate-400">
+                    {c.code} · {c.active ? "activo" : "inactivo"} · creado {fmtDate(c.createdAt)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {active !== c.id && (
+                    <button
+                      title={c.active ? "Ver datos de este centro" : "El centro está inactivo"}
+                      disabled={!c.active}
+                      onClick={() => workHere(c.id, c.name)}
+                      className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Power size={13} />
+                    </button>
+                  )}
+                  <button title="Editar" onClick={() => setEdit(c)} className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600">
+                    <Save size={13} />
+                  </button>
+                  <button
+                    title={c.active ? "Desactivar" : "Reactivar"}
+                    onClick={() => toggleActive.mutate({ id: c.id, active: !c.active })}
+                    className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-100"
+                  >
+                    <Power size={13} />
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo centro">
+        <CenterForm
+          onDone={() => { setCreateOpen(false); inval(); toast.success("Centro creado"); }}
+        />
+      </Modal>
+      <Modal open={edit != null} onClose={() => setEdit(null)} title={`Editar centro: ${edit?.name ?? ""}`}>
+        {edit && (
+          <CenterForm
+            center={edit}
+            onDone={() => { setEdit(null); inval(); toast.success("Centro actualizado"); }}
+          />
+        )}
+      </Modal>
+    </Card>
+  );
+}
+
+function CenterForm({ center, onDone }: { center?: Center; onDone: () => void }) {
+  const [name, setName] = useState(center?.name ?? "");
+  const [code, setCode] = useState(center?.code ?? "");
+  const [err, setErr] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () =>
+      center
+        ? apiPatch<Center>(`/api/centers/${center.id}`, { name: name.trim(), code: code.trim() })
+        : apiPost<Center>("/api/centers", { name: name.trim(), code: code.trim() }),
+    onSuccess: onDone,
+    onError: (e) => setErr(e instanceof Error ? e.message : "Error"),
+  });
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (name.trim().length >= 2 && code.trim().length >= 2) save.mutate(); }}
+      className="space-y-4"
+    >
+      <Field label="Nombre del centro" required>
+        <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Hospital General Universitario" />
+      </Field>
+      <Field label="Código (único, minúsculas/números/guiones)" required>
+        <input className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} placeholder="general" disabled={Boolean(center)} />
+      </Field>
+      {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="submit" disabled={save.isPending || name.trim().length < 2 || code.trim().length < 2}>
+          {save.isPending ? "Guardando…" : center ? "Guardar cambios" : "Crear centro"}
+        </Button>
+      </div>
+    </form>
   );
 }
 

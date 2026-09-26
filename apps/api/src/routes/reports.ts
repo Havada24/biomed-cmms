@@ -20,14 +20,16 @@ const woColumnsLite = {
   cost: workOrders.cost,
   hours: workOrders.hours,
   closedAt: workOrders.closedAt,
+  centerId: workOrders.centerId,
 };
 
 export async function reportRoutes(app: FastifyInstance) {
   // Agregados para el panel de informes: series mensuales, por servicio y cumplimiento PM
-  app.get("/api/reports", { preHandler: requireRole("admin", "tecnico") }, async () => {
-    const wos = db.select().from(workOrders).all();
-    const pms = db.select().from(pmSchedules).all();
-    const eqs = db.select().from(equipment).all();
+  app.get("/api/reports", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
+    const centerId = req.centerId;
+    const wos = centerId == null ? db.select().from(workOrders).all() : db.select().from(workOrders).where(eq(workOrders.centerId, centerId)).all();
+    const pms = centerId == null ? db.select().from(pmSchedules).all() : db.select().from(pmSchedules).where(eq(pmSchedules.centerId, centerId)).all();
+    const eqs = centerId == null ? db.select().from(equipment).all() : db.select().from(equipment).where(eq(equipment.centerId, centerId)).all();
     const eqDept = new Map(eqs.map((e) => [e.id, e.department]));
 
     // ── Serie mensual (últimos 6 meses) ──
@@ -86,9 +88,10 @@ export async function reportRoutes(app: FastifyInstance) {
   });
 
   // Informe TCO: coste real por equipo (OTs + repuestos consumidos + horas)
-  app.get("/api/reports/cost-per-equipment", { preHandler: requireRole("admin", "tecnico") }, async () => {
-    const eqs = db.select().from(equipment).all();
-    const wos = db.select().from(workOrders).all();
+  app.get("/api/reports/cost-per-equipment", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
+    const centerId = req.centerId;
+    const eqs = centerId == null ? db.select().from(equipment).all() : db.select().from(equipment).where(eq(equipment.centerId, centerId)).all();
+    const wos = centerId == null ? db.select().from(workOrders).all() : db.select().from(workOrders).where(eq(workOrders.centerId, centerId)).all();
     const usages = db
       .select({
         partId: partUsages.partId,
@@ -99,6 +102,7 @@ export async function reportRoutes(app: FastifyInstance) {
       })
       .from(partUsages)
       .leftJoin(parts, eq(partUsages.partId, parts.id))
+      .where(centerId == null ? undefined : eq(parts.centerId, centerId))
       .all();
 
     const rows = new Map<number, { equipmentId: number; name: string; inventoryNo: string | null; department: string; ots: number; horas: number; costeOts: number; costeRepuestos: number; costeTotal: number }>();
@@ -135,13 +139,13 @@ export async function reportRoutes(app: FastifyInstance) {
   });
 
   // Informe anual RD 1616/2009: cobertura de verificaciones por servicio
-  app.get("/api/reports/anual-rd1616", { preHandler: requireRole("admin", "tecnico") }, async () => {
-    return buildAnualRd1616(new Date().getFullYear());
+  app.get("/api/reports/anual-rd1616", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
+    return buildAnualRd1616(new Date().getFullYear(), req.centerId);
   });
 
   // Fiabilidad por clase de riesgo (MTBF/MTTR por equipo)
-  app.get("/api/reports/fiabilidad", { preHandler: requireRole("admin", "tecnico") }, async () => {
-    return buildFiabilidad();
+  app.get("/api/reports/fiabilidad", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
+    return buildFiabilidad(req.centerId);
   });
 
   // Informe de visita / cierre de servicio: OTs cerradas en un día, repuestos
@@ -166,7 +170,8 @@ export async function reportRoutes(app: FastifyInstance) {
       .from(workOrders)
       .innerJoin(equipment, eq(workOrders.equipmentId, equipment.id))
       .all()
-      .filter((w) => w.closedAt?.startsWith(fecha) === true);
+      .filter((w) => w.closedAt?.startsWith(fecha) === true)
+      .filter((w) => req.centerId == null || w.centerId === req.centerId);
 
     const rows = (tecnico ? closed.filter((w) => w.signedBy === tecnico) : closed).sort((a, b) =>
       (a.closedAt ?? "").localeCompare(b.closedAt ?? "")
@@ -218,7 +223,7 @@ export async function reportRoutes(app: FastifyInstance) {
 
     return {
       fecha,
-      centro: getCenterSettings(),
+      centro: getCenterSettings(req.centerId),
       tecnico: tecnico ?? null,
       ots,
       repuestos,

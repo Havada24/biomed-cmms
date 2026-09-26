@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, now, addDays } from "../db/client.ts";
 import { calibrationInstruments, calibrationEvents } from "../db/schema.ts";
 import { calibrationInstrumentInputSchema, calibrationRegisterSchema } from "@biomed/shared";
-import { requireRole } from "../auth.ts";
+import { requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 
 function calState(nextDue: string): "al_dia" | "proximo" | "vencido" {
   const due = new Date(nextDue).getTime();
@@ -16,8 +16,8 @@ function calState(nextDue: string): "al_dia" | "proximo" | "vencido" {
 
 export async function calibrationRoutes(app: FastifyInstance) {
   // Listado de instrumentos con su estado de calibración
-  app.get("/api/calibration", { preHandler: requireRole("admin", "tecnico") }, async () => {
-    const rows = db.select().from(calibrationInstruments).all();
+  app.get("/api/calibration", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
+    const rows = db.select().from(calibrationInstruments).where(scopeByCenter(calibrationInstruments.centerId, req)).all();
     return rows
       .map((r) => ({ ...r, state: calState(r.nextDue) }))
       .sort((a, b) => a.nextDue.localeCompare(b.nextDue));
@@ -28,6 +28,7 @@ export async function calibrationRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const inst = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, id)).get();
     if (!inst) return reply.code(404).send({ error: "Instrumento no encontrado" });
+    if (req.centerId != null && inst.centerId !== req.centerId) return reply.code(404).send({ error: "Instrumento no encontrado" });
     const events = db.select().from(calibrationEvents).where(eq(calibrationEvents.instrumentId, id)).all();
     return {
       instrument: inst,
@@ -38,11 +39,12 @@ export async function calibrationRoutes(app: FastifyInstance) {
 
   // Alta de instrumento
   app.post("/api/calibration", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = calibrationInstrumentInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const row = db
       .insert(calibrationInstruments)
-      .values({ ...body.data, lastCalibrated: null, nextDue: addDays(now(), body.data.intervalDays), createdAt: now() })
+      .values({ ...body.data, lastCalibrated: null, nextDue: addDays(now(), body.data.intervalDays), centerId: req.centerId!, createdAt: now() })
       .returning()
       .get();
     return reply.code(201).send(row);
@@ -55,6 +57,7 @@ export async function calibrationRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const existing = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Instrumento no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Instrumento no encontrado" });
     const row = db.update(calibrationInstruments).set({ ...body.data }).where(eq(calibrationInstruments.id, id)).returning().get();
     return row;
   });
@@ -65,6 +68,7 @@ export async function calibrationRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const inst = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, body.data.instrumentId)).get();
     if (!inst) return reply.code(404).send({ error: "Instrumento no encontrado" });
+    if (req.centerId != null && inst.centerId !== req.centerId) return reply.code(404).send({ error: "Instrumento no encontrado" });
 
     const calibratedAt = new Date(body.data.calibratedAt).toISOString();
     const dueDate = addDays(calibratedAt, inst.intervalDays);
@@ -96,8 +100,11 @@ export async function calibrationRoutes(app: FastifyInstance) {
     return reply.code(201).send({ event, instrument: { ...inst, lastCalibrated: calibratedAt, nextDue: dueDate, certificateNo: body.data.certificateNo, accredited: body.data.accredited, certLab: body.data.labName, state: calState(dueDate) } });
   });
 
-  app.delete("/api/calibration/:id", { preHandler: requireRole("admin") }, async (req) => {
+  app.delete("/api/calibration/:id", { preHandler: requireRole("admin") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const existing = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, id)).get();
+    if (!existing) return reply.code(404).send({ error: "Instrumento no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Instrumento no encontrado" });
     db.delete(calibrationEvents).where(eq(calibrationEvents.instrumentId, id)).run();
     db.delete(calibrationInstruments).where(eq(calibrationInstruments.id, id)).run();
     return { ok: true };

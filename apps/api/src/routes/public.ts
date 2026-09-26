@@ -52,14 +52,14 @@ export async function publicApiRoutes(app: FastifyInstance) {
         status: z.string().optional(),
       })
       .parse(req.query);
-    const conds = [];
-    if (q.search) conds.push(or(like(equipment.name, `%${q.search}%`), like(equipment.serial, `%${q.search}%`)));
+    const conds = [eq(equipment.centerId, req.apiKey!.centerId)];
+    if (q.search) conds.push(or(like(equipment.name, `%${q.search}%`), like(equipment.serial, `%${q.search}%`))!);
     if (q.category) conds.push(eq(equipment.category, q.category));
     if (q.status) conds.push(eq(equipment.status, q.status as never));
     const items = db
       .select(equipmentPublic)
       .from(equipment)
-      .where(conds.length ? (conds.length === 1 ? conds[0] : and(...conds)) : undefined)
+      .where(and(...conds))
       .orderBy(asc(equipment.department), asc(equipment.name))
       .limit(q.pageSize)
       .offset((q.page - 1) * q.pageSize)
@@ -67,14 +67,18 @@ export async function publicApiRoutes(app: FastifyInstance) {
     const total = db
       .select({ n: count() })
       .from(equipment)
-      .where(conds.length ? (conds.length === 1 ? conds[0] : and(...conds)) : undefined)
+      .where(and(...conds))
       .get()?.n ?? 0;
     return { items, total, page: q.page, pageSize: q.pageSize };
   });
 
   app.get("/api/public/v1/equipment/:id", opts, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
-    const row = db.select(equipmentPublic).from(equipment).where(eq(equipment.id, id)).get();
+    const row = db
+      .select(equipmentPublic)
+      .from(equipment)
+      .where(and(eq(equipment.id, id), eq(equipment.centerId, req.apiKey!.centerId)))
+      .get();
     if (!row) return reply.code(404).send({ error: "Equipo no encontrado" });
     return row;
   });
@@ -86,7 +90,7 @@ export async function publicApiRoutes(app: FastifyInstance) {
         status: z.string().optional(),
       })
       .parse(req.query);
-    const conds = [];
+    const conds = [eq(workOrders.centerId, req.apiKey!.centerId)];
     if (q.status) conds.push(eq(workOrders.status, q.status as never));
     const items = db
       .select(workOrdersPublic)

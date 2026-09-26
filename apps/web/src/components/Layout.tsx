@@ -1,11 +1,11 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { BarChart3, Bell, BookMarked, Boxes, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Menu, Moon, Package, ScanLine, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users, X } from "lucide-react";
-import type { PublicSettings } from "@biomed/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BarChart3, Bell, BookMarked, Boxes, Building2, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Menu, Moon, Package, ScanLine, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users, X } from "lucide-react";
+import type { Center, PublicSettings } from "@biomed/shared";
 import { useAuth } from "../auth";
 import { humanize, Badge, Button, Field, inputCls, Modal } from "./ui";
-import { apiGet, apiPost } from "../api";
+import { apiGet, apiPost, getCenterId, setCenterId } from "../api";
 import { useTheme } from "../theme";
 import { useToast } from "./Toast";
 import AlertStrip from "./AlertStrip";
@@ -38,8 +38,9 @@ const adminNav = [
 ];
 
 export default function Layout() {
-  const { user, logout, hasRole } = useAuth();
+  const { user, logout, hasRole, isSuperadmin } = useAuth();
   const { theme, toggle } = useTheme();
+  const queryClient = useQueryClient();
   const showAdmin = hasRole("admin");
   const [passOpen, setPassOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -49,6 +50,11 @@ export default function Layout() {
   const { data: pub } = useQuery({
     queryKey: ["settings-public"],
     queryFn: () => apiGet<PublicSettings>("/api/settings/public"),
+  });
+  const { data: centers } = useQuery({
+    queryKey: ["centers"],
+    queryFn: () => apiGet<Center[]>("/api/centers"),
+    enabled: isSuperadmin,
   });
   const logo = pub?.center.logo;
   return (
@@ -137,6 +143,30 @@ export default function Layout() {
           )}
         </nav>
         <div className="border-t border-slate-800 p-4">
+          {isSuperadmin && (
+            <div className="mb-3">
+              <label className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <Building2 size={12} /> Centro
+              </label>
+              <select
+                value={getCenterId() ?? ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setCenterId(v ? Number(v) : null);
+                  queryClient.invalidateQueries();
+                }}
+                title="El superadministrador puede ver todos los centros o acotar la vista a uno"
+                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-sm text-slate-200 focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="">Todos los centros</option>
+                {centers?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="mb-3 flex items-center gap-3">
             <div className="grid h-9 w-9 place-items-center rounded-full bg-slate-700 text-sm font-bold text-white">
               {user?.name?.[0] ?? "?"}
@@ -144,6 +174,7 @@ export default function Layout() {
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-white">{user?.name}</p>
               <Badge status={user?.role ?? ""}>{humanize(user?.role ?? "")}</Badge>
+              {isSuperadmin && <p className="truncate text-[10px] text-emerald-400">Administrador global</p>}
             </div>
           </div>
           <button onClick={toggle} title={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">

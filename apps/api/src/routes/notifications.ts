@@ -14,17 +14,18 @@ export async function notificationRoutes(app: FastifyInstance) {
   // Campana: mis notificaciones in-app + contador de no leídas
   app.get("/api/notifications/mine", { preHandler: requireAuth }, async (req) => {
     const q = z.object({ limit: z.coerce.number().int().min(1).max(200).default(30) }).parse(req.query);
+    const scope = req.centerId == null ? undefined : eq(notifications.centerId, req.centerId);
     const rows = db
       .select()
       .from(notifications)
-      .where(mineFilter(req.authUser!.role)!)
+      .where(req.centerId == null ? mineFilter(req.authUser!.role)! : and(mineFilter(req.authUser!.role)!, scope!))
       .orderBy(desc(notifications.createdAt))
       .limit(q.limit)
       .all();
     const unread = db
       .select({ n: sql<number>`count(*)` })
       .from(notifications)
-      .where(and(mineFilter(req.authUser!.role)!, eq(notifications.read, false)))
+      .where(req.centerId == null ? and(mineFilter(req.authUser!.role)!, eq(notifications.read, false)) : and(mineFilter(req.authUser!.role)!, eq(notifications.read, false), scope!))
       .get();
     return { items: rows, unread: Number(unread?.n ?? 0) };
   });
@@ -32,7 +33,11 @@ export async function notificationRoutes(app: FastifyInstance) {
   // Marcar una como leída
   app.post("/api/notifications/read/:id", { preHandler: requireAuth }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
-    const row = db.select().from(notifications).where(and(eq(notifications.id, id), mineFilter(req.authUser!.role)!)).get();
+    const row = db
+      .select()
+      .from(notifications)
+      .where(req.centerId == null ? and(eq(notifications.id, id), mineFilter(req.authUser!.role)!) : and(eq(notifications.id, id), mineFilter(req.authUser!.role)!, eq(notifications.centerId, req.centerId)))
+      .get();
     if (!row) return reply.code(404).send({ error: "Notificación no encontrada" });
     db.update(notifications).set({ read: true }).where(eq(notifications.id, id)).run();
     return { ok: true };
@@ -40,7 +45,9 @@ export async function notificationRoutes(app: FastifyInstance) {
 
   // Marcar todas las mías como leídas
   app.post("/api/notifications/read-all", { preHandler: requireAuth }, async (req) => {
-    const rows = db.select({ id: notifications.id }).from(notifications).where(mineFilter(req.authUser!.role)!).all();
+    const conds = [mineFilter(req.authUser!.role)!];
+    if (req.centerId != null) conds.push(eq(notifications.centerId, req.centerId));
+    const rows = db.select({ id: notifications.id }).from(notifications).where(and(...conds)).all();
     for (const r of rows) db.update(notifications).set({ read: true }).where(eq(notifications.id, r.id)).run();
     return { ok: true };
   });

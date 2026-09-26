@@ -22,12 +22,12 @@ const DAY = 24 * 3600 * 1000;
 const BACKUP_INTERVAL_MS = Math.max(1, Number(process.env.BACKUP_INTERVAL_HOURS ?? 24)) * 3600 * 1000;
 
 /** Evita duplicados: ¿existe ya una notificación del mismo tipo/título en la ventana? */
-function recentNotification(type: string, title: string, withinMs: number): boolean {
+function recentNotification(type: string, title: string, withinMs: number, centerId?: number | null): boolean {
   const since = new Date(Date.now() - withinMs).toISOString();
   const dup = db
     .select({ id: notifications.id })
     .from(notifications)
-    .where(and(eq(notifications.type, type), eq(notifications.title, title), gt(notifications.createdAt, since)))
+    .where(and(eq(notifications.type, type), eq(notifications.title, title), gt(notifications.createdAt, since), centerId == null ? undefined : eq(notifications.centerId, centerId)))
     .get();
   return Boolean(dup);
 }
@@ -64,6 +64,7 @@ function runPmDue(): void {
         source: "pm",
         createdAt: today,
         pmScheduleId: s.id,
+        centerId: s.centerId,
       })
       .returning()
       .get();
@@ -82,8 +83,8 @@ function runPmDue(): void {
     audit("Sistema PM", "pm_automatico", "pm_schedule", s.id, { workOrderId: wo.id, title: s.title });
 
     const title = `Nueva OT preventiva: ${s.title}`;
-    if (!recentNotification("ot", title, DAY)) {
-      void notifyAll("ot", title, eqRow ? `${eqRow.name} (${eqRow.brand} ${eqRow.model})\nTipo: preventiva · Prioridad: ${wo.priority}` : null, ["tecnico", "admin"]);
+    if (!recentNotification("ot", title, DAY, s.centerId)) {
+      void notifyAll("ot", title, eqRow ? `${eqRow.name} (${eqRow.brand} ${eqRow.model})\nTipo: preventiva · Prioridad: ${wo.priority}` : null, ["tecnico", "admin"], s.centerId);
     }
   }
 }
@@ -101,9 +102,9 @@ function runContracts(): void {
 
   for (const c of rows) {
     const title = `Contrato a vencer: ${c.supplier}`;
-    if (!recentNotification("aviso", title, DAY)) {
+    if (!recentNotification("aviso", title, DAY, c.centerId)) {
       const days = Math.ceil((new Date(c.endDate!).getTime() - t) / DAY);
-      void notifyAll("aviso", title, `Vence en ${days} día(s). Tipo: ${c.type}`, ["tecnico", "admin"]);
+      void notifyAll("aviso", title, `Vence en ${days} día(s). Tipo: ${c.type}`, ["tecnico", "admin"], c.centerId);
     }
   }
 }
@@ -112,8 +113,8 @@ function runPartsLow(): void {
   const rows = db.select().from(parts).all().filter((p) => p.stock <= p.minStock);
   for (const p of rows) {
     const title = `Repuesto bajo mínimo: ${p.name}`;
-    if (!recentNotification("aviso", title, DAY)) {
-      void notifyAll("aviso", title, `Stock: ${p.stock} ${p.unit} · mínimo ${p.minStock} ${p.unit}`, ["tecnico", "admin"]);
+    if (!recentNotification("aviso", title, DAY, p.centerId)) {
+      void notifyAll("aviso", title, `Stock: ${p.stock} ${p.unit} · mínimo ${p.minStock} ${p.unit}`, ["tecnico", "admin"], p.centerId);
     }
   }
 }
@@ -122,8 +123,8 @@ function runCalibrationDue(): void {
   const rows = db.select().from(calibrationInstruments).all().filter((i) => new Date(i.nextDue).getTime() <= Date.now());
   for (const i of rows) {
     const title = `Calibración vencida: ${i.name}`;
-    if (!recentNotification("test", title, DAY)) {
-      void notifyAll("test", title, `Instrumento ${i.brand} ${i.model} · serie ${i.serial}`, ["tecnico", "admin"]);
+    if (!recentNotification("test", title, DAY, i.centerId)) {
+      void notifyAll("test", title, `Instrumento ${i.brand} ${i.model} · serie ${i.serial}`, ["tecnico", "admin"], i.centerId);
     }
   }
 }

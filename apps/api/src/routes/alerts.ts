@@ -7,21 +7,22 @@ import { requireRole } from "../auth.ts";
 const DAY = 24 * 3600 * 1000;
 
 export async function alertRoutes(app: FastifyInstance) {
-  app.get("/api/alerts", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async () => {
-    const eqRows = db.select().from(equipment).all();
+  app.get("/api/alerts", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async (req) => {
+    const centerId = req.centerId;
+    const eqRows = centerId == null ? db.select().from(equipment).all() : db.select().from(equipment).where(eq(equipment.centerId, centerId)).all();
     const eqName = new Map(eqRows.map((e) => [e.id, e.name]));
 
     const today = Date.now();
-    const pms = db.select().from(pmSchedules).all();
-    const cals = db.select().from(calibrationInstruments).all();
-    const avisos = db.select().from(serviceRequests).where(eq(serviceRequests.status, "abierto")).all();
+    const pms = centerId == null ? db.select().from(pmSchedules).all() : db.select().from(pmSchedules).where(eq(pmSchedules.centerId, centerId)).all();
+    const cals = centerId == null ? db.select().from(calibrationInstruments).all() : db.select().from(calibrationInstruments).where(eq(calibrationInstruments.centerId, centerId)).all();
+    const avisos = db.select().from(serviceRequests).where(and(eq(serviceRequests.status, "abierto"), centerId == null ? undefined : eq(serviceRequests.centerId, centerId))).all();
     const ots = db
       .select()
       .from(workOrders)
-      .where(and(ne(workOrders.status, "completada"), ne(workOrders.status, "cancelada")))
+      .where(and(ne(workOrders.status, "completada"), ne(workOrders.status, "cancelada"), centerId == null ? undefined : eq(workOrders.centerId, centerId)))
       .all();
-    const partsRows = db.select().from(parts).all();
-    const contractRows = db.select().from(contracts).all();
+    const partsRows = centerId == null ? db.select().from(parts).all() : db.select().from(parts).where(eq(parts.centerId, centerId)).all();
+    const contractRows = centerId == null ? db.select().from(contracts).all() : db.select().from(contracts).where(eq(contracts.centerId, centerId)).all();
 
     const pmVencidos = pms
       .filter((p) => new Date(p.nextDue).getTime() < today)

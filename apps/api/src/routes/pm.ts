@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, now, addDays } from "../db/client.ts";
 import { equipment, pmSchedules, woChecklistItems, workOrders } from "../db/schema.ts";
 import { pmScheduleInputSchema } from "@biomed/shared";
-import { requireAuth, requireRole } from "../auth.ts";
+import { requireAuth, requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 function pmState(nextDue: string): "al_dia" | "proximo" | "vencido" {
@@ -16,19 +16,32 @@ function pmState(nextDue: string): "al_dia" | "proximo" | "vencido" {
 }
 
 export async function pmRoutes(app: FastifyInstance) {
-  app.get("/api/pm", { preHandler: requireAuth }, async () => {
-    const rows = db.select({
-      id: pmSchedules.id,
-      equipmentId: pmSchedules.equipmentId,
-      equipmentName: equipment.name,
-      inventoryNo: equipment.inventoryNo,
-      department: equipment.department,
-      title: pmSchedules.title,
-      intervalDays: pmSchedules.intervalDays,
-      lastRun: pmSchedules.lastRun,
-      nextDue: pmSchedules.nextDue,
-      templateChecks: pmSchedules.templateChecks,
-    }).from(pmSchedules).innerJoin(equipment, eq(pmSchedules.equipmentId, equipment.id)).all();
+  app.get("/api/pm", { preHandler: requireAuth }, async (req) => {
+    const rows = req.centerId == null
+      ? db.select({
+          id: pmSchedules.id,
+          equipmentId: pmSchedules.equipmentId,
+          equipmentName: equipment.name,
+          inventoryNo: equipment.inventoryNo,
+          department: equipment.department,
+          title: pmSchedules.title,
+          intervalDays: pmSchedules.intervalDays,
+          lastRun: pmSchedules.lastRun,
+          nextDue: pmSchedules.nextDue,
+          templateChecks: pmSchedules.templateChecks,
+        }).from(pmSchedules).innerJoin(equipment, eq(pmSchedules.equipmentId, equipment.id)).all()
+      : db.select({
+          id: pmSchedules.id,
+          equipmentId: pmSchedules.equipmentId,
+          equipmentName: equipment.name,
+          inventoryNo: equipment.inventoryNo,
+          department: equipment.department,
+          title: pmSchedules.title,
+          intervalDays: pmSchedules.intervalDays,
+          lastRun: pmSchedules.lastRun,
+          nextDue: pmSchedules.nextDue,
+          templateChecks: pmSchedules.templateChecks,
+        }).from(pmSchedules).innerJoin(equipment, eq(pmSchedules.equipmentId, equipment.id)).where(and(eq(equipment.centerId, req.centerId))).all();
 
     return rows
       .map((r) => ({ ...r, state: pmState(r.nextDue) }))
@@ -36,13 +49,15 @@ export async function pmRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/pm", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = pmScheduleInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+    if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
     const row = db
       .insert(pmSchedules)
-      .values({ ...body.data, lastRun: null, nextDue: addDays(now(), body.data.intervalDays) })
+      .values({ ...body.data, lastRun: null, nextDue: addDays(now(), body.data.intervalDays), centerId: req.centerId! })
       .returning()
       .get();
     return reply.code(201).send(row);
@@ -54,6 +69,7 @@ export async function pmRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const existing = db.select().from(pmSchedules).where(eq(pmSchedules.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Plan PM no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Plan PM no encontrado" });
     const row = db.update(pmSchedules).set({ ...body.data }).where(eq(pmSchedules.id, id)).returning().get();
     return row;
   });
@@ -63,6 +79,7 @@ export async function pmRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const sched = db.select().from(pmSchedules).where(eq(pmSchedules.id, id)).get();
     if (!sched) return reply.code(404).send({ error: "Plan PM no encontrado" });
+    if (req.centerId != null && sched.centerId !== req.centerId) return reply.code(404).send({ error: "Plan PM no encontrado" });
 
     const today = now();
     db.update(pmSchedules)
@@ -85,6 +102,7 @@ export async function pmRoutes(app: FastifyInstance) {
         cost: null,
         hours: null,
         source: "pm",
+        centerId: sched.centerId,
         createdAt: today,
         closedAt: null,
         pmScheduleId: sched.id,

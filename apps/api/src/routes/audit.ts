@@ -3,11 +3,11 @@ import { and, desc, eq, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { auditLog } from "../db/schema.ts";
-import { requireRole } from "../auth.ts";
+import { requireSuperadmin } from "../auth.ts";
 
 export async function auditRoutes(app: FastifyInstance) {
-  // Log de auditoría (solo admin): paginado, filtrable por entidad y texto
-  app.get("/api/audit", { preHandler: requireRole("admin") }, async (req) => {
+  // Log de auditoría (solo superadmin global, el log es común a todos los centros)
+  app.get("/api/audit", { preHandler: requireSuperadmin }, async (req) => {
     const q = z
       .object({
         entityType: z.string().optional(),

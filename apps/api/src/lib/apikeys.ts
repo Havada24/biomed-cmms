@@ -7,6 +7,8 @@ import { apiKeys } from "../db/schema.ts";
 export interface ApiKeyAuth {
   id: number;
   name: string;
+  /** Centro al que pertenece la clave: la API pública solo ve sus datos. */
+  centerId: number;
 }
 
 declare module "fastify" {
@@ -23,11 +25,11 @@ declare module "fastify" {
  * un volcado de la BD no expone las claves.
  */
 
-export function generateApiKey(name: string, createdBy: string): string {
+export function generateApiKey(name: string, createdBy: string, centerId?: number | null): string {
   const secret = `bcm_${randomBytes(24).toString("hex")}`;
   const hash = createHash("sha256").update(secret).digest("hex");
   db.insert(apiKeys)
-    .values({ name, keyHash: hash, keyPrefix: secret.slice(0, 12), createdBy, createdAt: now() })
+    .values({ name, keyHash: hash, keyPrefix: secret.slice(0, 12), createdBy, centerId: centerId ?? 1, createdAt: now() })
     .run();
   return secret;
 }
@@ -45,5 +47,5 @@ export async function requireApiKey(req: FastifyRequest, reply: FastifyReply) {
     return reply.code(401).send({ error: "API key inválida o desactivada" });
   }
   db.update(apiKeys).set({ lastUsedAt: now() }).where(eq(apiKeys.id, row.id)).run();
-  req.apiKey = { id: row.id, name: row.name };
+  req.apiKey = { id: row.id, name: row.name, centerId: row.centerId };
 }

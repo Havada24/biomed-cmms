@@ -58,7 +58,7 @@ const VALID_PNG = Buffer.from(
 beforeAll(async () => {
   const hash = await bcrypt.hash("admin123", 4);
   const admin = db.insert(users)
-    .values({ name: "Tester Admin", email: "admin@test.local", passwordHash: hash, role: "admin", active: true, createdAt: new Date().toISOString() })
+    .values({ name: "Tester Admin", email: "admin@test.local", passwordHash: hash, role: "admin", active: true, centerId: 1, createdAt: new Date().toISOString() })
     .returning()
     .get();
   adminId = admin.id;
@@ -74,6 +74,7 @@ beforeAll(async () => {
       status: "operativo",
       department: "UCI",
       location: "UCI-1",
+      centerId: 1,
       createdAt: new Date().toISOString(),
     })
     .returning()
@@ -394,7 +395,7 @@ describe("seguridad · tanda 8b (autorización y validación)", () => {
   it("enfermeria no puede descargar adjuntos de órdenes de trabajo", async () => {
     // Crear una usuaria de enfermería y obtener token
     const hash = await bcrypt.hash("nurse123", 4);
-    db.insert(users).values({ name: "Enf Test", email: "enf8b@test.local", passwordHash: hash, role: "enfermeria", active: true, createdAt: new Date().toISOString() }).run();
+    db.insert(users).values({ name: "Enf Test", email: "enf8b@test.local", passwordHash: hash, role: "enfermeria", active: true, centerId: 1, createdAt: new Date().toISOString() }).run();
     const login = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(63), payload: { email: "enf8b@test.local", password: "nurse123" } });
     const tokenN = login.json().token as string;
 

@@ -4,11 +4,11 @@ import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { contracts, equipment } from "../db/schema.ts";
 import { contractInputSchema } from "@biomed/shared";
-import { requireRole } from "../auth.ts";
+import { requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 export async function contractRoutes(app: FastifyInstance) {
-  app.get("/api/contracts", { preHandler: requireRole("admin", "tecnico") }, async () => {
+  app.get("/api/contracts", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
     const rows = db.select({
       id: contracts.id,
       supplier: contracts.supplier,
@@ -21,7 +21,7 @@ export async function contractRoutes(app: FastifyInstance) {
       annualCost: contracts.annualCost,
       notes: contracts.notes,
       createdAt: contracts.createdAt,
-    }).from(contracts).leftJoin(equipment, eq(contracts.equipmentId, equipment.id)).all();
+    }).from(contracts).leftJoin(equipment, eq(contracts.equipmentId, equipment.id)).where(scopeByCenter(contracts.centerId, req)).all();
 
     return rows.map((r) => {
       const end = r.endDate ? new Date(r.endDate).getTime() : null;
@@ -32,9 +32,15 @@ export async function contractRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/contracts", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = contractInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
-    const row = db.insert(contracts).values({ ...body.data, createdAt: now() }).returning().get();
+    if (body.data.equipmentId != null) {
+      const eqRow = db.select({ centerId: equipment.centerId }).from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
+      if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+      if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
+    }
+    const row = db.insert(contracts).values({ ...body.data, centerId: req.centerId!, createdAt: now() }).returning().get();
     audit(req.authUser!.name, "contrato_creado", "contract", row.id, { supplier: row.supplier, type: row.type });
     return reply.code(201).send(row);
   });
@@ -45,13 +51,22 @@ export async function contractRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const existing = db.select().from(contracts).where(eq(contracts.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Contrato no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Contrato no encontrado" });
+    if (body.data.equipmentId != null) {
+      const eqRow = db.select({ centerId: equipment.centerId }).from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
+      if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+      if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
+    }
     const row = db.update(contracts).set(body.data).where(eq(contracts.id, id)).returning().get();
     audit(req.authUser!.name, "contrato_editado", "contract", id, { supplier: row.supplier });
     return row;
   });
 
-  app.delete("/api/contracts/:id", { preHandler: requireRole("admin") }, async (req) => {
+  app.delete("/api/contracts/:id", { preHandler: requireRole("admin") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const existing = db.select().from(contracts).where(eq(contracts.id, id)).get();
+    if (!existing) return reply.code(404).send({ error: "Contrato no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Contrato no encontrado" });
     db.delete(contracts).where(eq(contracts.id, id)).run();
     audit(req.authUser!.name, "contrato_eliminado", "contract", id);
     return { ok: true };

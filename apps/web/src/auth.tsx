@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { User, UserRole } from "@biomed/shared";
-import { apiGet, apiPost, getToken, setToken } from "./api";
+import { apiGet, apiPost, getToken, setCenterId, setToken } from "./api";
 
 interface AuthSession {
   user: User;
@@ -13,6 +13,8 @@ interface AuthCtx {
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   hasRole: (...roles: UserRole[]) => boolean;
+  /** Administrador global (gestiona centros y opera en cualquiera). */
+  isSuperadmin: boolean;
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -20,6 +22,12 @@ const Ctx = createContext<AuthCtx | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
+
+  // Aplica un usuario: si no es superadmin, nunca conserva un centro heredado.
+  const applyUser = useCallback((u: User) => {
+    if (!u.superadmin) setCenterId(null);
+    setUser(u);
+  }, []);
 
   // Restaurar sesión desde el token guardado.
   // Con reintentos: una caída transitoria del API (reinicio, red) no debe
@@ -34,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const tryMe = async (attempt: number): Promise<void> => {
       try {
         const u = await apiGet<User>("/api/auth/me");
-        if (!cancelled) setUser(u);
+        if (!cancelled) applyUser(u);
       } catch {
         if (attempt < 2) {
           await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
@@ -50,16 +58,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyUser]);
 
   const login = useCallback(async (email: string, password: string) => {
     const session = await apiPost<AuthSession>("/api/auth/login", { email, password });
     setToken(session.token);
-    setUser(session.user);
-  }, []);
+    applyUser(session.user);
+  }, [applyUser]);
 
   const logout = useCallback(() => {
     setToken(null);
+    setCenterId(null);
     setUser(null);
   }, []);
 
@@ -68,7 +77,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
-  const value = useMemo(() => ({ user, ready, login, logout, hasRole }), [user, ready, login, logout, hasRole]);
+  const value = useMemo(
+    () => ({ user, ready, login, logout, hasRole, isSuperadmin: user?.superadmin === true }),
+    [user, ready, login, logout, hasRole]
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

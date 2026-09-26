@@ -34,8 +34,8 @@ beforeAll(async () => {
   const techHash = await bcrypt.hash("tecnico123", 4);
   db.insert(users)
     .values([
-      { name: "Admin Int", email: "int@test.local", passwordHash: hash, role: "admin", active: true, createdAt: new Date().toISOString() },
-      { name: "Tecnico Int", email: "int-tec@test.local", passwordHash: techHash, role: "tecnico", active: true, createdAt: new Date().toISOString() },
+      { name: "Admin Int", email: "int@test.local", passwordHash: hash, role: "admin", active: true, centerId: 1, createdAt: new Date().toISOString() },
+      { name: "Tecnico Int", email: "int-tec@test.local", passwordHash: techHash, role: "tecnico", active: true, centerId: 1, createdAt: new Date().toISOString() },
     ])
     .run();
   app = await buildApp();

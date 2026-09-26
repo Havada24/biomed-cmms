@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, now, addDays } from "../db/client.ts";
 import { equipment, workOrders, testResults, serviceRequests, pmSchedules } from "../db/schema.ts";
 import { equipmentInputSchema } from "@biomed/shared";
-import { requireAuth, requireRole } from "../auth.ts";
+import { requireAuth, requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 // Columnas ordenables del listado (whitelist: nunca se interpola entrada del usuario)
@@ -56,6 +56,8 @@ export async function equipmentRoutes(app: FastifyInstance) {
     if (q.department) conds.push(eq(equipment.department, q.department));
     if (q.status) conds.push(eq(equipment.status, q.status as never));
     if (q.riskClass) conds.push(eq(equipment.riskClass, q.riskClass as never));
+    // Tanda 5: aislamiento entre centros (superadmin sin X-Centro ve todo)
+    conds.push(scopeByCenter(equipment.centerId, req));
 
     const base = conds.length ? db.select().from(equipment).where(and(...conds)) : db.select().from(equipment);
     const validSort = q.sort && (SORTABLE_KEYS as readonly string[]).includes(q.sort);
@@ -83,8 +85,10 @@ export async function equipmentRoutes(app: FastifyInstance) {
   });
 
   // Departamentos disponibles (para filtros)
-  app.get("/api/equipment/departments", { preHandler: requireAuth }, async () => {
-    const rows = db.select({ department: equipment.department }).from(equipment).all();
+  app.get("/api/equipment/departments", { preHandler: requireAuth }, async (req) => {
+    const rows = req.centerId == null
+      ? db.select({ department: equipment.department }).from(equipment).all()
+      : db.select({ department: equipment.department }).from(equipment).where(eq(equipment.centerId, req.centerId)).all();
     return [...new Set(rows.map((r) => r.department))].sort();
   });
 
@@ -92,6 +96,8 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const row = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!row) return reply.code(404).send({ error: "Equipo no encontrado" });
+    // Aislamiento: un usuario de otro centro no ve equipos ajenos
+    if (req.centerId != null && row.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
     return row;
   });
 
@@ -100,6 +106,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const eqRow = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!eqRow) return reply.code(404).send({ error: "Equipo no encontrado" });
+    if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
     const workOrdersRows = db.select().from(workOrders).where(eq(workOrders.equipmentId, id)).all();
     const tests = db.select().from(testResults).where(eq(testResults.equipmentId, id)).all();
     const requests = db.select().from(serviceRequests).where(eq(serviceRequests.equipmentId, id)).all();
@@ -116,6 +123,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const eqRow = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!eqRow) return reply.code(404).send({ error: "Equipo no encontrado" });
+    if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
 
     const wos = db.select().from(workOrders).where(eq(workOrders.equipmentId, id)).all();
     const tests = db.select().from(testResults).where(eq(testResults.equipmentId, id)).all();
@@ -146,9 +154,10 @@ export async function equipmentRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/equipment", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = equipmentInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
-    const row = db.insert(equipment).values({ ...body.data, createdAt: now() }).returning().get();
+    const row = db.insert(equipment).values({ ...body.data, centerId: req.centerId!, createdAt: now() }).returning().get();
     audit(req.authUser!.name, "equipo_creado", "equipment", row.id, { name: row.name, inventoryNo: row.inventoryNo });
     return reply.code(201).send(row);
   });
@@ -159,6 +168,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const existing = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Equipo no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
     const row = db.update(equipment).set({ ...body.data }).where(eq(equipment.id, id)).returning().get();
     audit(req.authUser!.name, "equipo_editado", "equipment", id, { name: row.name });
     return row;
@@ -170,6 +180,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const existing = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Equipo no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
     if (existing.status === "baja") return reply.code(409).send({ error: "El equipo ya está dado de baja" });
     const row = db.update(equipment).set({ status: "baja" }).where(eq(equipment.id, id)).returning().get();
     audit(req.authUser!.name, "equipo_dado_de_baja", "equipment", id, { name: existing.name });
@@ -181,6 +192,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const existing = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Equipo no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
     if (existing.status !== "baja") return reply.code(409).send({ error: "El equipo no está dado de baja" });
     const row = db.update(equipment).set({ status: "operativo" }).where(eq(equipment.id, id)).returning().get();
     audit(req.authUser!.name, "equipo_reactivado", "equipment", id, { name: existing.name });
@@ -227,7 +239,10 @@ export async function equipmentRoutes(app: FastifyInstance) {
     }
 
     const existingSerials = new Set(
-      db.select({ serial: equipment.serial }).from(equipment).all().map((e) => e.serial.toLowerCase())
+      (req.centerId == null
+        ? db.select({ serial: equipment.serial }).from(equipment).all()
+        : db.select({ serial: equipment.serial }).from(equipment).where(eq(equipment.centerId, req.centerId)).all()
+      ).map((e) => e.serial.toLowerCase())
     );
     const errors: Array<{ fila: number; mensaje: string }> = [];
 
@@ -272,7 +287,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
         errors.push({ fila: filaNum, mensaje: parsed.error.issues[0]?.message ?? "Datos inválidos" });
         continue;
       }
-      db.insert(equipment).values({ ...parsed.data, createdAt: now() }).run();
+      db.insert(equipment).values({ ...parsed.data, centerId: req.centerId!, createdAt: now() }).run();
       existingSerials.add(serie.toLowerCase());
     }
 

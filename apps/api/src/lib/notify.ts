@@ -8,12 +8,15 @@ import type { NotificationType } from "./mailer.ts";
  * Notificación in-app (campana del layout). Se inserta una fila por rol;
  * `recipient` = "role:<rol>" para filtrarlas por usuario en /api/notifications/mine.
  * No envía email: es el canal interno. Los emails usan notifyRecipients (mailer.ts).
+ * Desde la tanda 5 las notificaciones llevan el centro que las originó para no
+ * mezclar eventos entre centros.
  */
 export function notifyInApp(
   type: string,
   title: string,
   message: string | null,
-  roles: UserRole[] = ["tecnico", "admin"]
+  roles: UserRole[] = ["tecnico", "admin"],
+  centerId?: number | null
 ): void {
   for (const role of roles) {
     db.insert(notifications)
@@ -24,6 +27,7 @@ export function notifyInApp(
         recipient: `role:${role}`,
         status: "pendiente",
         read: false,
+        centerId: centerId ?? 1,
         createdAt: now(),
         sentAt: null,
       })
@@ -39,8 +43,9 @@ export async function notifyAll(
   type: NotificationType,
   title: string,
   message: string | null,
-  roles: UserRole[] = ["tecnico", "admin"]
+  roles: UserRole[] = ["tecnico", "admin"],
+  centerId?: number | null
 ): Promise<number> {
-  notifyInApp(type, title, message, roles);
-  return notifyRecipients(type, title, message ?? "", roles);
+  notifyInApp(type, title, message, roles, centerId);
+  return notifyRecipients(type, title, message ?? "", roles, centerId);
 }

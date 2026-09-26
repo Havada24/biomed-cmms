@@ -1,21 +1,24 @@
 import nodemailer from "nodemailer";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { SmtpSettings, UserRole } from "@biomed/shared";
 import { smtpSettingsSchema, defaultSmtpSettings } from "@biomed/shared";
 import { db, now } from "../db/client.ts";
 import { appSettings, notifications, users } from "../db/schema.ts";
 
-export async function getSmtpSettings(): Promise<SmtpSettings> {
-  const row = db.select().from(appSettings).where(eq(appSettings.key, "smtp")).get();
+export async function getSmtpSettings(centerId?: number | null): Promise<SmtpSettings> {
+  const conds = [eq(appSettings.key, "smtp")];
+  if (centerId != null) conds.push(eq(appSettings.centerId, centerId));
+  const row = db.select().from(appSettings).where(and(...conds)).get();
   if (!row) return { ...defaultSmtpSettings };
   const parsed = smtpSettingsSchema.safeParse(JSON.parse(row.value));
   return parsed.success ? parsed.data : { ...defaultSmtpSettings };
 }
 
-export async function saveSmtpSettings(settings: SmtpSettings): Promise<void> {
+export async function saveSmtpSettings(settings: SmtpSettings, centerId?: number | null): Promise<void> {
+  const cid = centerId ?? 1;
   db.insert(appSettings)
-    .values({ key: "smtp", value: JSON.stringify(settings) })
-    .onConflictDoUpdate({ target: appSettings.key, set: { value: JSON.stringify(settings) } })
+    .values({ key: "smtp", centerId: cid, value: JSON.stringify(settings) })
+    .onConflictDoUpdate({ target: [appSettings.key, appSettings.centerId], set: { value: JSON.stringify(settings) } })
     .run();
 }
 
@@ -53,20 +56,21 @@ export async function notifyRecipients(
   type: NotificationType,
   title: string,
   message: string,
-  roles: UserRole[] = ["tecnico", "admin"]
+  roles: UserRole[] = ["tecnico", "admin"],
+  centerId?: number | null
 ): Promise<number> {
   const targets = db
     .select()
     .from(users)
     .all()
-    .filter((u) => u.active && roles.includes(u.role as UserRole));
+    .filter((u) => u.active && roles.includes(u.role as UserRole) && (centerId == null || u.centerId === centerId));
 
-  const smtp = await getSmtpSettings();
+  const smtp = await getSmtpSettings(centerId);
   let sent = 0;
   for (const target of targets) {
     const row = db
       .insert(notifications)
-      .values({ type, title, message, recipient: target.email, status: "pendiente", createdAt: now(), sentAt: null })
+      .values({ type, title, message, recipient: target.email, status: "pendiente", centerId: centerId ?? 1, createdAt: now(), sentAt: null })
       .returning()
       .get();
 

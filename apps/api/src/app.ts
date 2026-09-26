@@ -36,6 +36,7 @@ import { nonConformityRoutes } from "./routes/non-conformities.ts";
 import { pushRoutes } from "./routes/push.ts";
 import { publicApiRoutes } from "./routes/public.ts";
 import { integrationRoutes } from "./routes/integrations.ts";
+import { centerRoutes } from "./routes/centers.ts";
 import { requireAuth } from "./auth.ts";
 import { eq } from "drizzle-orm";
 import { db } from "./db/client.ts";
@@ -176,6 +177,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(pushRoutes);
   await app.register(publicApiRoutes);
   await app.register(integrationRoutes);
+  await app.register(centerRoutes);
 
   app.get("/api/health", async () => ({ status: "ok", time: new Date().toISOString() }));
 

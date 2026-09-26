@@ -32,12 +32,12 @@ let equipos: number[] = [];
 let partId = 0;
 
 const ip = (n: number) => `10.98.0.${n}`;
-const h = (extra?: string) => ({ authorization: `Bearer ${token}`, ...(extra ? { "content-type": extra } : {}) });
+const h = (extra?: string) => ({ authorization: `Bearer ${token}`, "X-Centro": "1", ...(extra ? { "content-type": extra } : {}) });
 
 beforeAll(async () => {
   const hash = await bcrypt.hash("admin123", 4);
   db.insert(users)
-    .values({ name: "Admin Mod", email: "mod@test.local", passwordHash: hash, role: "admin", active: true, createdAt: new Date().toISOString() })
+    .values({ name: "Admin Mod", email: "mod@test.local", passwordHash: hash, role: "admin", active: true, superadmin: true, centerId: 1, createdAt: new Date().toISOString() })
     .run();
   app = await buildApp();
   const login = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(1), payload: { email: "mod@test.local", password: "admin123" } });

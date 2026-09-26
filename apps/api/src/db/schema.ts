@@ -1,4 +1,17 @@
-import { sqliteTable, integer, text, real } from "drizzle-orm/sqlite-core";
+import { sqliteTable, integer, text, real, primaryKey } from "drizzle-orm/sqlite-core";
+
+// ── Multi-centro (tanda 5) ──────────────────────────────────────────────────
+// Cada centro es una entidad con su propio parque, órdenes, repuestos, ajustes,
+// claves de API y webhooks. Los usuarios pertenecen a un centro (center_id) y
+// `superadmin` marca al administrador global que gestiona los centros y puede
+// actuar en cualquiera de ellos (cabecera X-Centro).
+export const centers = sqliteTable("centers", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  code: text("code").notNull().unique(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+});
 
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -8,6 +21,11 @@ export const users = sqliteTable("users", {
   role: text("role", { enum: ["admin", "tecnico", "enfermeria"] }).notNull(),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   tokenVersion: integer("token_version").notNull().default(0),
+  superadmin: integer("superadmin", { mode: "boolean" }).notNull().default(false),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -31,6 +49,10 @@ export const apiKeys = sqliteTable("api_keys", {
   createdBy: text("created_by").notNull(),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   lastUsedAt: text("last_used_at"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -48,6 +70,10 @@ export const webhookSubscriptions = sqliteTable("webhook_subscriptions", {
   lastStatus: integer("last_status"),
   succeededCount: integer("succeeded_count").notNull().default(0),
   failedCount: integer("failed_count").notNull().default(0),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -71,6 +97,10 @@ export const equipment = sqliteTable("equipment", {
   purchaseDate: text("purchase_date"),
   warrantyUntil: text("warranty_until"),
   notes: text("notes"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -101,6 +131,10 @@ export const workOrders = sqliteTable("work_orders", {
   signatureUrl: text("signature_url"),
   signedHash: text("signed_hash"),
   pmScheduleId: integer("pm_schedule_id"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
 });
 
 export const woChecklistItems = sqliteTable("wo_checklist_items", {
@@ -124,6 +158,10 @@ export const serviceRequests = sqliteTable("service_requests", {
     .notNull()
     .default("abierto"),
   workOrderId: integer("work_order_id"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -140,6 +178,10 @@ export const pmSchedules = sqliteTable("pm_schedules", {
     .$type<string[]>()
     .notNull()
     .default([]),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
 });
 
 export const testResults = sqliteTable("test_results", {
@@ -177,6 +219,10 @@ export const calibrationInstruments = sqliteTable("calibration_instruments", {
   accredited: integer("accredited", { mode: "boolean" }).notNull().default(false),
   certLab: text("cert_lab"),
   notes: text("notes"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -219,14 +265,26 @@ export const notifications = sqliteTable("notifications", {
   recipient: text("recipient").notNull(),
   status: text("status", { enum: ["pendiente", "enviado", "error"] }).notNull().default("pendiente"),
   read: integer("read", { mode: "boolean" }).notNull().default(false),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
   sentAt: text("sent_at"),
 });
 
-export const appSettings = sqliteTable("app_settings", {
-  key: text("key").primaryKey(),
-  value: text("value").notNull(),
-});
+export const appSettings = sqliteTable(
+  "app_settings",
+  {
+    key: text("key").notNull(),
+    centerId: integer("center_id")
+      .notNull()
+      .default(1)
+      .references(() => centers.id),
+    value: text("value").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.centerId] })]
+);
 
 export const auditLog = sqliteTable("audit_log", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -261,6 +319,10 @@ export const parts = sqliteTable("parts", {
   unit: text("unit").notNull(),
   location: text("location"),
   notes: text("notes"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -287,6 +349,10 @@ export const contracts = sqliteTable("contracts", {
   endDate: text("end_date"),
   annualCost: real("annual_cost"),
   notes: text("notes"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
 });
 
@@ -320,6 +386,10 @@ export const shareLinks = sqliteTable("share_links", {
   token: text("token").notNull().unique(),
   label: text("label"),
   expiresAt: text("expires_at").notNull(),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   createdAt: text("created_at").notNull(),
   createdBy: text("created_by").notNull(),
 });
@@ -343,6 +413,10 @@ export const nonConformities = sqliteTable("non_conformities", {
   closedAt: text("closed_at"),
   closedBy: text("closed_by"),
   notes: text("notes"),
+  centerId: integer("center_id")
+    .notNull()
+    .default(1)
+    .references(() => centers.id),
   // Verificación de eficacia de la acción correctiva (ISO 9001 §10.2)
   eficacia: text("eficacia", { enum: ["pendiente", "eficaz", "no_eficaz"] }).notNull().default("pendiente"),
   eficaciaNota: text("eficacia_nota"),

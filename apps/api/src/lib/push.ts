@@ -56,9 +56,12 @@ export async function sendPushToUser(userId: number, msg: PushMessage): Promise<
   await Promise.all(subs.map((s) => sendToEndpoint(s.endpoint, s.p256dh, s.auth, msg)));
 }
 
-/** Notifica a todos los usuarios con los roles indicados (habitual: técnicos + admin). */
-export async function sendPushToRoles(roles: UserRole[], msg: PushMessage): Promise<void> {
-  const rows = db.select({ id: users.id }).from(users).where(inArray(users.role, roles)).all();
+/** Notifica a todos los usuarios con los roles indicados (habitual: técnicos + admin).
+ *  Desde la tanda 5, `centerId` limita los destinatarios al centro del evento. */
+export async function sendPushToRoles(roles: UserRole[], msg: PushMessage, centerId?: number | null): Promise<void> {
+  const conds = [inArray(users.role, roles)];
+  if (centerId != null) conds.push(eq(users.centerId, centerId));
+  const rows = db.select({ id: users.id }).from(users).where(and(...conds)).all();
   await Promise.all(rows.map((r) => sendPushToUser(r.id, msg)));
 }
 

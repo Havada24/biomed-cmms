@@ -4,15 +4,16 @@ import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { nonConformities } from "../db/schema.ts";
 import { NC_SOURCES, NC_STATES, ncCloseSchema, ncInputSchema } from "@biomed/shared";
-import { requireRole } from "../auth.ts";
+import { requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { triggerWebhooks } from "../lib/webhooks.ts";
 
-/** Código secuencial por año: NC-2026-001 */
-export function nextCode(): string {
+/** Código secuencial por año y centro: NC-2026-001 (cada centro su serie). */
+export function nextCode(centerId?: number | null): string {
   const year = new Date().getFullYear();
   const prefix = `NC-${year}-`;
-  const count = db.select({ code: nonConformities.code }).from(nonConformities).all().filter((n) => n.code.startsWith(prefix)).length;
+  const all = db.select({ code: nonConformities.code, centerId: nonConformities.centerId }).from(nonConformities).all();
+  const count = all.filter((n) => n.code.startsWith(prefix) && (centerId == null || n.centerId === centerId)).length;
   return `${prefix}${String(count + 1).padStart(3, "0")}`;
 }
 
@@ -28,7 +29,9 @@ export async function nonConformityRoutes(app: FastifyInstance) {
       })
       .parse(req.query);
 
-    let rows = db.select().from(nonConformities).all();
+    let rows = req.centerId == null
+      ? db.select().from(nonConformities).all()
+      : db.select().from(nonConformities).where(eq(nonConformities.centerId, req.centerId)).all();
     if (q.state) rows = rows.filter((n) => n.state === q.state);
     if (q.q) {
       const p = q.q.toLowerCase();
@@ -47,12 +50,13 @@ export async function nonConformityRoutes(app: FastifyInstance) {
 
   // Registrar una no conformidad (queda abierta)
   app.post("/api/non-conformities", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = ncInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const row = db
       .insert(nonConformities)
       .values({
-        code: nextCode(),
+        code: nextCode(req.centerId),
         title: body.data.title,
         description: body.data.description,
         severity: body.data.severity,
@@ -69,6 +73,7 @@ export async function nonConformityRoutes(app: FastifyInstance) {
         closedAt: null,
         closedBy: null,
         notes: body.data.notes ?? null,
+        centerId: req.centerId!,
       })
       .returning()
       .get();
@@ -80,7 +85,7 @@ export async function nonConformityRoutes(app: FastifyInstance) {
       severity: row.severity,
       source: row.source,
       reportedBy: row.reportedBy,
-    });
+    }, req.centerId);
     return reply.code(201).send(row);
   });
 
@@ -89,6 +94,7 @@ export async function nonConformityRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const existing = db.select().from(nonConformities).where(eq(nonConformities.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "NC no encontrada" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "NC no encontrada" });
 
     const body = z
       .object({
@@ -127,6 +133,7 @@ export async function nonConformityRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const existing = db.select().from(nonConformities).where(eq(nonConformities.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "NC no encontrada" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "NC no encontrada" });
     if (existing.state === "cerrada") return reply.code(409).send({ error: "La NC ya está cerrada" });
 
     const body = ncCloseSchema.safeParse(req.body ?? {});
@@ -156,8 +163,10 @@ export async function nonConformityRoutes(app: FastifyInstance) {
   });
 
   // Estadísticas resumidas (contadores por estado)
-  app.get("/api/non-conformities/summary", { preHandler: requireRole("admin", "tecnico") }, async () => {
-    const rows = db.select().from(nonConformities).all();
+  app.get("/api/non-conformities/summary", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
+    const rows = req.centerId == null
+      ? db.select().from(nonConformities).all()
+      : db.select().from(nonConformities).where(eq(nonConformities.centerId, req.centerId)).all();
     return {
       abiertas: rows.filter((n) => n.state === "abierta").length,
       enCurso: rows.filter((n) => n.state === "en_curso").length,

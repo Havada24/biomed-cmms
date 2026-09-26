@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { equipment, parts, partUsages, workOrders } from "../db/schema.ts";
 import { partInputSchema, partUsageSchema } from "@biomed/shared";
-import { requireRole } from "../auth.ts";
+import { requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 import { notifyInApp } from "../lib/notify.ts";
 import { triggerWebhooks } from "../lib/webhooks.ts";
@@ -31,7 +31,9 @@ export async function partRoutes(app: FastifyInstance) {
       dir: z.enum(["asc", "desc"]).default("asc"),
     }).parse(req.query);
 
-    const base = db.select().from(parts).all();
+    const base = req.centerId == null
+      ? db.select().from(parts).all()
+      : db.select().from(parts).where(eq(parts.centerId, req.centerId)).all();
     const mapped = base.map((r) => ({ ...r, lowStock: r.stock <= r.minStock }));
     const filtered = mapped.filter((r) => !q.low || r.lowStock);
     const lowTotal = mapped.filter((r) => r.lowStock).length;
@@ -57,9 +59,10 @@ export async function partRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/parts", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = partInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
-    const row = db.insert(parts).values({ ...body.data, createdAt: now() }).returning().get();
+    const row = db.insert(parts).values({ ...body.data, centerId: req.centerId!, createdAt: now() }).returning().get();
     audit(req.authUser!.name, "repuesto_creado", "part", row.id, { name: row.name, stock: row.stock });
     return reply.code(201).send(row);
   });
@@ -70,6 +73,7 @@ export async function partRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const existing = db.select().from(parts).where(eq(parts.id, id)).get();
     if (!existing) return reply.code(404).send({ error: "Repuesto no encontrado" });
+    if (req.centerId != null && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Repuesto no encontrado" });
     const row = db.update(parts).set(body.data).where(eq(parts.id, id)).returning().get();
     audit(req.authUser!.name, "repuesto_editado", "part", id, { name: row.name, stock: row.stock });
     return row;
@@ -89,6 +93,7 @@ export async function partRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
     const part = db.select().from(parts).where(eq(parts.id, id)).get();
     if (!part) return reply.code(404).send({ error: "Repuesto no encontrado" });
+    if (req.centerId != null && part.centerId !== req.centerId) return reply.code(404).send({ error: "Repuesto no encontrado" });
     if (body.data.qty > part.stock) {
       return reply.code(409).send({ error: `Stock insuficiente: hay ${part.stock} ${part.unit} disponible(s)` });
     }
@@ -112,7 +117,7 @@ export async function partRoutes(app: FastifyInstance) {
 
     // Alerta in-app inmediata si el stock queda bajo el mínimo
     if (part.stock - body.data.qty < part.minStock) {
-      notifyInApp("repuesto_bajo_minimo", `Repuesto bajo mínimo: ${part.name}`, `Stock: ${part.stock - body.data.qty} ${part.unit} · mínimo ${part.minStock} ${part.unit}`, ["tecnico", "admin"]);
+      notifyInApp("repuesto_bajo_minimo", `Repuesto bajo mínimo: ${part.name}`, `Stock: ${part.stock - body.data.qty} ${part.unit} · mínimo ${part.minStock} ${part.unit}`, ["tecnico", "admin"], part.centerId);
       void triggerWebhooks("parts.low_stock", {
         partId: id,
         name: part.name,
@@ -120,7 +125,7 @@ export async function partRoutes(app: FastifyInstance) {
         unit: part.unit,
         minStock: part.minStock,
         workOrderId: body.data.workOrderId ?? null,
-      });
+      }, part.centerId);
     }
 
     return reply.code(201).send({ usage: row, remaining: part.stock - body.data.qty, partName: part.name });
@@ -133,13 +138,17 @@ export async function partRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Cantidad inválida" });
     const part = db.select().from(parts).where(eq(parts.id, id)).get();
     if (!part) return reply.code(404).send({ error: "Repuesto no encontrado" });
+    if (req.centerId != null && part.centerId !== req.centerId) return reply.code(404).send({ error: "Repuesto no encontrado" });
     const row = db.update(parts).set({ stock: part.stock + body.data.qty }).where(eq(parts.id, id)).returning().get();
     audit(req.authUser!.name, "repuesto_reponido", "part", id, { qty: body.data.qty, stock: row.stock });
     return row;
   });
 
-  app.delete("/api/parts/:id", { preHandler: requireRole("admin") }, async (req) => {
+  app.delete("/api/parts/:id", { preHandler: requireRole("admin") }, async (req, reply) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
+    const part = db.select().from(parts).where(eq(parts.id, id)).get();
+    if (!part) return reply.code(404).send({ error: "Repuesto no encontrado" });
+    if (req.centerId != null && part.centerId !== req.centerId) return reply.code(404).send({ error: "Repuesto no encontrado" });
     db.delete(partUsages).where(eq(partUsages.partId, id)).run();
     db.delete(parts).where(eq(parts.id, id)).run();
     audit(req.authUser!.name, "repuesto_eliminado", "part", id);
@@ -151,6 +160,7 @@ export async function partRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     const part = db.select().from(parts).where(eq(parts.id, id)).get();
     if (!part) return reply.code(404).send({ error: "Repuesto no encontrado" });
+    if (req.centerId != null && part.centerId !== req.centerId) return reply.code(404).send({ error: "Repuesto no encontrado" });
     const rows = db
       .select({
         id: partUsages.id,

@@ -5,11 +5,12 @@ import { equipment, pmSchedules, serviceRequests, workOrders } from "../db/schem
 import { requireAuth } from "../auth.ts";
 
 export async function dashboardRoutes(app: FastifyInstance) {
-  app.get("/api/dashboard", { preHandler: requireAuth }, async () => {
-    const eqs = db.select().from(equipment).all();
-    const wos = db.select().from(workOrders).all();
-    const pms = db.select().from(pmSchedules).all();
-    const reqs = db.select().from(serviceRequests).all();
+  app.get("/api/dashboard", { preHandler: requireAuth }, async (req) => {
+    const scope = req.centerId == null ? undefined : req.centerId;
+    const eqs = scope == null ? db.select().from(equipment).all() : db.select().from(equipment).where(eq(equipment.centerId, scope)).all();
+    const wos = scope == null ? db.select().from(workOrders).all() : db.select().from(workOrders).where(eq(workOrders.centerId, scope)).all();
+    const pms = scope == null ? db.select().from(pmSchedules).all() : db.select().from(pmSchedules).where(eq(pmSchedules.centerId, scope)).all();
+    const reqs = scope == null ? db.select().from(serviceRequests).all() : db.select().from(serviceRequests).where(eq(serviceRequests.centerId, scope)).all();
 
     // Exclusión de equipos dados de baja (expediente archivado)
     const activos = eqs.filter((e) => e.status !== "baja");

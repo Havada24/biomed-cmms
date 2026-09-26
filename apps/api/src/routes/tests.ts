@@ -5,7 +5,7 @@ import { db, now } from "../db/client.ts";
 import { equipment, nonConformities, testResults } from "../db/schema.ts";
 import { nextCode } from "./non-conformities.ts";
 import { testResultInputSchema, testImportRow, testTemplateRunRow } from "@biomed/shared";
-import { requireAuth, requireRole } from "../auth.ts";
+import { requireAuth, requireRole, requireCenter, scopeByCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 /**
@@ -13,12 +13,12 @@ import { audit } from "../lib/audit.ts";
  * no conforme genera automáticamente una NC vinculada al equipo y lo deja como
  * averiado (no apto para uso) si estaba operativo.
  */
-function ncFromFailedTest(eqId: number, testedAt: string, operator: string, method: string, notes?: string | null) {
+function ncFromFailedTest(eqId: number, testedAt: string, operator: string, method: string, notes?: string | null, centerId: number = 1) {
   const eqRow = db.select().from(equipment).where(eq(equipment.id, eqId)).get();
   const row = db
     .insert(nonConformities)
     .values({
-      code: nextCode(),
+      code: nextCode(centerId),
       title: `Verificación IEC 62353 no conforme — ${method}`,
       description: `El ensayo "${method}" del equipo ${eqRow?.name ?? `#${eqId}`} (${eqRow?.inventoryNo ?? eqRow?.serial ?? "—"}) supera el límite permitido.${notes ? ` Detalle: ${notes}` : ""}`,
       severity: "alta",
@@ -35,6 +35,7 @@ function ncFromFailedTest(eqId: number, testedAt: string, operator: string, meth
       closedAt: null,
       closedBy: null,
       notes: null,
+      centerId,
     })
     .returning()
     .get();
@@ -71,6 +72,7 @@ export async function testRoutes(app: FastifyInstance) {
 
     const conds = [];
     if (q.equipmentId) conds.push(eq(testResults.equipmentId, q.equipmentId));
+    conds.push(scopeByCenter(equipment.centerId, req));
     if (q.q) {
       const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       conds.push(
@@ -99,12 +101,14 @@ export async function testRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/tests", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const body = testResultInputSchema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos", details: body.error.flatten() });
     const eqRow = db.select().from(equipment).where(eq(equipment.id, body.data.equipmentId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+    if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
     const row = db.insert(testResults).values(body.data).returning().get();
-    if (!row.passed) ncFromFailedTest(row.equipmentId, row.testedAt, row.operator, row.method, row.notes);
+    if (!row.passed) ncFromFailedTest(row.equipmentId, row.testedAt, row.operator, row.method, row.notes, eqRow.centerId);
     audit(req.authUser!.name, "verificacion_registrada", "test", row.id, { equipmentId: row.equipmentId, method: row.method, passed: row.passed });
     return reply.code(201).send(row);
   });
@@ -116,6 +120,7 @@ export async function testRoutes(app: FastifyInstance) {
     const eqId = body.data.rows[0].equipmentId;
     const eqRow = db.select().from(equipment).where(eq(equipment.id, eqId)).get();
     if (!eqRow) return reply.code(400).send({ error: "Equipo inexistente" });
+    if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(400).send({ error: "El equipo no pertenece a este centro" });
 
     const inserted = [];
     for (const r of body.data.rows) {
@@ -135,7 +140,7 @@ export async function testRoutes(app: FastifyInstance) {
           operator: r.operator,
         }).returning().get()
       );
-      if (!r.passed) ncFromFailedTest(eqId, r.testedAt, r.operator, r.method, r.notes ?? r.label);
+      if (!r.passed) ncFromFailedTest(eqId, r.testedAt, r.operator, r.method, r.notes ?? r.label, eqRow.centerId);
     }
     audit(req.authUser!.name, "verificacion_plantilla", "test", eqId, {
       equipmentId: eqId,
@@ -152,9 +157,11 @@ export async function testRoutes(app: FastifyInstance) {
     const { rows } = body.data;
 
     const eqIds = [...new Set(rows.map((r) => r.equipmentId))];
-    const valid = new Set(
-      db.select({ id: equipment.id }).from(equipment).where(sql`${equipment.id} IN (${sql.join(eqIds, sql`, `)})`).all().map((r) => r.id)
-    );
+    const centerCond = scopeByCenter(equipment.centerId, req);
+    const scope = centerCond ? and(sql`${equipment.id} IN (${sql.join(eqIds, sql`, `)})`, centerCond) : sql`${equipment.id} IN (${sql.join(eqIds, sql`, `)})`;
+    const validRows = db.select({ id: equipment.id, centerId: equipment.centerId }).from(equipment).where(scope).all();
+    const valid = new Set(validRows.map((r) => r.id));
+    const centerById = new Map(validRows.map((r) => [r.id, r.centerId]));
     const skipped = rows.filter((r) => !valid.has(r.equipmentId)).length;
     const toInsert = rows.filter((r) => valid.has(r.equipmentId));
 
@@ -177,7 +184,7 @@ export async function testRoutes(app: FastifyInstance) {
           operator: r.operator,
         }).returning().get()
       );
-      if (!r.passed) ncFromFailedTest(r.equipmentId, r.testedAt, r.operator, r.method, r.notes);
+      if (!r.passed) ncFromFailedTest(r.equipmentId, r.testedAt, r.operator, r.method, r.notes, centerById.get(r.equipmentId) ?? 1);
     }
     audit(req.authUser!.name, "importacion_tests", "test", toInsert[0]?.equipmentId ?? null, { imported: inserted.length, skipped });
     return { imported: inserted.length, skipped };

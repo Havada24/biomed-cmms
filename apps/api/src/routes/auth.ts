@@ -6,7 +6,7 @@ import { db } from "../db/client.ts";
 import { users } from "../db/schema.ts";
 import { loginRequestSchema } from "@biomed/shared";
 import { now } from "../db/client.ts";
-import { requireAuth } from "../auth.ts";
+import { requireAuth, requireRole, requireCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
 export async function authRoutes(app: FastifyInstance) {
@@ -29,13 +29,25 @@ export async function authRoutes(app: FastifyInstance) {
       { sub: String(user.id), name: user.name, email: user.email, role: user.role, tv: user.tokenVersion },
       { expiresIn: "12h" }
     );
-    return { token, user: { id: user.id, name: user.name, email: user.email, role: user.role, active: true, createdAt: user.createdAt } };
+    return {
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        active: true,
+        centerId: user.centerId,
+        superadmin: Boolean(user.superadmin),
+        createdAt: user.createdAt,
+      },
+    };
   });
 
   app.get("/api/auth/me", { preHandler: requireAuth }, async (req) => req.authUser);
 
-  app.post("/api/auth/register", { preHandler: requireAuth }, async (req, reply) => {
-    if (req.authUser!.role !== "admin") return reply.code(403).send({ error: "Solo admin" });
+  app.post("/api/auth/register", { preHandler: requireRole("admin") }, async (req, reply) => {
+    if (requireCenter(req, reply)) return;
     const schema = z.object({
       name: z.string().min(2).max(120),
       email: z.string().email().max(255),
@@ -49,10 +61,20 @@ export async function authRoutes(app: FastifyInstance) {
     if (exists) return reply.code(409).send({ error: "El email ya existe" });
     const row = db
       .insert(users)
-      .values({ name, email: email.toLowerCase(), passwordHash: await bcrypt.hash(password, 10), role, active: true, createdAt: now() })
+      .values({
+        name,
+        email: email.toLowerCase(),
+        passwordHash: await bcrypt.hash(password, 10),
+        role,
+        active: true,
+        superadmin: false,
+        centerId: req.centerId!,
+        createdAt: now(),
+      })
       .returning()
       .get();
-    return { id: row.id, name: row.name, email: row.email, role: row.role, active: true, createdAt: row.createdAt };
+    audit(req.authUser!.name, "usuario_creado", "user", row.id, { email: row.email, role });
+    return { id: row.id, name: row.name, email: row.email, role: row.role, active: true, centerId: row.centerId, superadmin: false, createdAt: row.createdAt };
   });
 
   // Cambio de contraseña por el propio usuario (sesión iniciada)

@@ -1,4 +1,5 @@
 const TOKEN_KEY = "biomed.token";
+const CENTER_KEY = "biomed.center";
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -6,6 +7,16 @@ export function getToken(): string | null {
 export function setToken(t: string | null) {
   if (t) localStorage.setItem(TOKEN_KEY, t);
   else localStorage.removeItem(TOKEN_KEY);
+}
+
+/** Centro efectivo elegido por un superadministrador (X-Centro). */
+export function getCenterId(): number | null {
+  const v = localStorage.getItem(CENTER_KEY);
+  return v && /^\d+$/.test(v) ? Number(v) : null;
+}
+export function setCenterId(id: number | null) {
+  if (id == null) localStorage.removeItem(CENTER_KEY);
+  else localStorage.setItem(CENTER_KEY, String(id));
 }
 
 export class ApiError extends Error {
@@ -16,6 +27,11 @@ export class ApiError extends Error {
   }
 }
 
+function centerHeaders(): Record<string, string> {
+  const c = getCenterId();
+  return c == null ? {} : { "X-Centro": String(c) };
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const res = await fetch(path, {
@@ -23,6 +39,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...centerHeaders(),
       ...(options.headers ?? {}),
     },
   });
@@ -54,7 +71,7 @@ export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   const token = getToken();
   const res = await fetch(path, {
     method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...centerHeaders() },
     body: form,
   });
   if (!res.ok) {
@@ -73,7 +90,7 @@ export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
 /** Descarga de un fichero protegido (/uploads/…) enviando el token; dispara la descarga. */
 export async function downloadApiFile(path: string, filename?: string): Promise<void> {
   const token = getToken();
-  const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(path, { headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...centerHeaders() } });
   if (!res.ok) throw new Error("No se pudo descargar el archivo");
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

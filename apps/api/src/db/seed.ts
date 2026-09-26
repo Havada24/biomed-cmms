@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { db, now, addDays } from "./client.ts";
 import {
   users,
+  centers,
   equipment,
   workOrders,
   serviceRequests,
@@ -43,6 +44,22 @@ async function seed() {
 
   const t = now();
   const pass = (p: string) => bcrypt.hashSync(p, 10);
+
+  // ── Centros (multi-centro) ───────────────────────────────────────
+  // La migración 0004 ya crea el centro base id 1; aquí se renombra con un
+  // nombre demo y se añade un segundo centro para probar el aislamiento.
+  const baseCenter = db.select().from(centers).where(sql`${centers.id} = 1`).get();
+  if (baseCenter) {
+    db.update(centers).set({ name: "Hospital General", code: "general" }).where(sql`${centers.id} = 1`).run();
+  }
+  const satellite = db
+    .insert(centers)
+    .values({ name: "Hospital Satélite", code: "satellite", active: true, createdAt: t })
+    .onConflictDoNothing()
+    .returning()
+    .get();
+  const satId = satellite?.id ?? 2;
+  console.log("🏥 Centros: Hospital General (principal) + Hospital Satélite");
   // Firma de ejemplo (trazo SVG en data URL) para los registros demo
   const SIG_DATA_URL =
     "data:image/svg+xml;utf8," +
@@ -55,14 +72,25 @@ async function seed() {
   const [admin, tec, enf] = db
     .insert(users)
     .values([
-      { name: "Ana Admin", email: adminEmail, passwordHash: pass(adminPassword), role: "admin", active: true, createdAt: t },
-      { name: "Luis Técnico", email: "tecnico@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, createdAt: t },
-      { name: "Marta Enfermería", email: "enfermeria@demo.local", passwordHash: pass("enfermeria123"), role: "enfermeria", active: true, createdAt: t },
+      { name: "Ana Admin", email: adminEmail, passwordHash: pass(adminPassword), role: "admin", active: true, superadmin: true, centerId: 1, createdAt: t },
+      { name: "Luis Técnico", email: "tecnico@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, centerId: 1, createdAt: t },
+      { name: "Marta Enfermería", email: "enfermeria@demo.local", passwordHash: pass("enfermeria123"), role: "enfermeria", active: true, centerId: 1, createdAt: t },
     ])
     .returning()
     .all();
 
   console.log(`👤 Usuarios: ${admin.email}${isProd ? "" : " / admin123"} · ${tec.email}${isProd ? "" : " / tecnico123"}`);
+
+  // Usuarios del segundo centro (demostración de aislamiento multi-centro)
+  const satAdmin = db
+    .insert(users)
+    .values([
+      { name: "Sara Admin", email: "admin2@demo.local", passwordHash: pass("admin123"), role: "admin", active: true, superadmin: false, centerId: satId, createdAt: t },
+      { name: "Pablo Técnico", email: "tecnico2@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, superadmin: false, centerId: satId, createdAt: t },
+    ])
+    .returning()
+    .all();
+  console.log(`🏥 ${satAdmin.length} usuarios del Hospital Satélite: admin2@demo.local / tecnico2@demo.local (admin123 / tecnico123)`);
 
   const eqs = db
     .insert(equipment)
@@ -174,7 +202,7 @@ async function seed() {
   ]).run();
 
   db.insert(appSettings)
-    .values({ key: "smtp", value: JSON.stringify({ host: "", port: 587, user: "", pass: "", from: "", secure: false }) })
+    .values({ key: "smtp", centerId: 1, value: JSON.stringify({ host: "", port: 587, user: "", pass: "", from: "", secure: false }) })
     .onConflictDoNothing()
     .run();
 
@@ -307,6 +335,47 @@ async function seed() {
     { actor: "Sistema", action: "pm_ejecutado", entityType: "pm_schedule", entityId: 3, details: JSON.stringify({ workOrderId: wos[5].id }), createdAt: addDays(start, 20) },
   ]).run();
   console.log("🕵️ 4 entradas de auditoría sembradas");
+
+  // ── Segundo centro (demo de aislamiento multi-centro) ────────────
+  const satEqs = db
+    .insert(equipment)
+    .values([
+      { name: "Bomba de jeringa", brand: "B.Braun", model: "Perfusor Compact", serial: "PC-11023", inventoryNo: "ST-0001", category: "Infusión", riskClass: "medio", status: "operativo", department: "Hospitalización", location: "HS-PLA-1", gmdn: "82404", umdns: "17-198", provider: "B.Braun Medical", purchaseDate: "2023-05-01", warrantyUntil: "2026-05-01", notes: null, centerId: satId, createdAt: t },
+      { name: "Carro de paradas", brand: "Baxter", model: "Epic", serial: "EP-9912", inventoryNo: "ST-0002", category: "Resucitación", riskClass: "alto", status: "operativo", department: "Urgencias", location: "HS-URG-2", gmdn: "43933", umdns: "11-450", provider: "Baxter Iberia", purchaseDate: "2022-09-12", warrantyUntil: "2025-09-12", notes: null, centerId: satId, createdAt: t },
+    ])
+    .returning()
+    .all();
+
+  const satWo = db
+    .insert(workOrders)
+    .values([
+      { equipmentId: satEqs[0].id, type: "preventiva", status: "completada", priority: "media", plannedDate: null, assignedTo: "Pablo Técnico", openedBy: "Sara Admin", description: "PM anual bomba de jeringa: flujo y alarmas", resolution: "Precisión de flujo OK (±3%)", cost: 45, hours: 1, source: "pm", centerId: satId, createdAt: addDays(start, 15), closedAt: addDays(start, 15), signedBy: "Pablo Técnico", signedAt: addDays(start, 15), signatureUrl: SIG_DATA_URL },
+    ])
+    .returning()
+    .all();
+
+  db.insert(parts)
+    .values([
+      { name: "Jeringa desechable 50 ml", partNumber: "JER-50", category: "Consumibles", stock: 60, minStock: 20, unitCost: 0.4, unit: "ud", location: "Almacén HS-1", notes: null, centerId: satId, createdAt: t },
+    ])
+    .run();
+
+  db.insert(contracts)
+    .values([
+      { supplier: "B.Braun Medical", type: "mantenimiento", equipmentId: null, description: "Contrato de mantenimiento del parque de infusión del satélite", startDate: "2025-06-01", endDate: addDays(t, 240), annualCost: 6500, notes: null, centerId: satId, createdAt: t },
+    ])
+    .run();
+
+  db.insert(appSettings)
+    .values({
+      key: "center",
+      centerId: satId,
+      value: JSON.stringify({ hospitalName: "Hospital Satélite", hospitalSubtitle: "Unidad de electromedicina", regNumber: "REG-SAT-01", techManager: "Sara Admin", logo: "" }),
+    })
+    .onConflictDoNothing()
+    .run();
+
+  console.log(`🏥 Datos demo del Hospital Satélite: ${satEqs.length} equipos, 1 OT, 1 repuesto, 1 contrato`);
 
   console.log("✅ Seed completado. Ejecuta `npm run dev` para arrancar.");
 }
