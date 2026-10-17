@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db } from "../db/client.ts";
 import { centers, notifications } from "../db/schema.ts";
 import { smtpSettingsSchema, centerSettingsSchema, type SmtpSettings } from "@biomed/shared";
@@ -86,10 +86,17 @@ export async function settingsRoutes(app: FastifyInstance) {
     }
   });
 
-  // Registro de notificaciones (hasta 200 recientes) del centro actual
+  // Registro de notificaciones (hasta 200 recientes) del centro actual.
+  // El ordenado y el corte van en SQL: la versión anterior cargaba la tabla
+  // entera en memoria y ordenaba en JS (~464 ms con 38.000 notificaciones).
   app.get("/api/notifications", { preHandler: requireRole("admin") }, async (req) => {
-    const conds = req.centerId == null ? [] : [eq(notifications.centerId, req.centerId)];
-    const rows = db.select().from(notifications).where(conds.length ? and(...conds) : undefined).all();
-    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 200);
+    const scope = req.centerId == null ? undefined : eq(notifications.centerId, req.centerId);
+    return db
+      .select()
+      .from(notifications)
+      .where(scope)
+      .orderBy(desc(notifications.createdAt))
+      .limit(200)
+      .all();
   });
 }

@@ -104,9 +104,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(jwt, { secret });
   // Protección básica contra fuerza bruta y abuso: límite global amplio y
   // límites estrictos por ruta (login y API pública de auditoría) en routes/*.
+  // RATE_LIMIT_MAX permite ajustarlo en despliegues con IP compartida (NAT,
+  // hospital entero tras un proxy), donde 600/min por IP se queda corto.
   await app.register(rateLimit, {
     global: true,
-    max: 600,
+    max: Number(process.env.RATE_LIMIT_MAX ?? 600),
     timeWindow: "1 minute",
     ban: 5,
     errorResponseBuilder: (req, context) => ({

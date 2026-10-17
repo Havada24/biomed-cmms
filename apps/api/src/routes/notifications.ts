@@ -43,12 +43,14 @@ export async function notificationRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Marcar todas las mías como leídas
+  // Marcar todas las mías como leídas. Un único UPDATE: la versión anterior
+  // seleccionaba todos los ids y ejecutaba un UPDATE por fila (un aviso crea
+  // una notificación por destinatario, así que esta ruta crecía sin límite y
+  // con miles de filas tardaba segundos bloqueando el hilo).
   app.post("/api/notifications/read-all", { preHandler: requireAuth }, async (req) => {
     const conds = [mineFilter(req.authUser!.role)!];
     if (req.centerId != null) conds.push(eq(notifications.centerId, req.centerId));
-    const rows = db.select({ id: notifications.id }).from(notifications).where(and(...conds)).all();
-    for (const r of rows) db.update(notifications).set({ read: true }).where(eq(notifications.id, r.id)).run();
+    db.update(notifications).set({ read: true }).where(and(...conds)).run();
     return { ok: true };
   });
 }

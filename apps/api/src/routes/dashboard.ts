@@ -1,73 +1,111 @@
 import type { FastifyInstance } from "fastify";
-import { eq, gte, sql } from "drizzle-orm";
-import { db, now } from "../db/client.ts";
-import { equipment, pmSchedules, serviceRequests, workOrders } from "../db/schema.ts";
+import { sql, type SQL } from "drizzle-orm";
+import { db } from "../db/client.ts";
 import { requireAuth } from "../auth.ts";
 
+/**
+ * Dashboard de indicadores.
+ *
+ * Todos los cálculos se resuelven con agregados SQL. La versión anterior
+ * cargaba las tablas enteras (`.all()`) y agregaba en JavaScript: eso
+ * degradaba linealmente con el volumen — con ~12.000 avisos cada petición
+ * consumía ~45 ms de CPU y, como better-sqlite3 es síncrono (bloquea el
+ * único hilo de Node), bastaban unos pocos usuarios con el dashboard abierto
+ * para que la latencia de TODA la API se disparara. Ver docs/RENDIMIENTO.md.
+ */
 export async function dashboardRoutes(app: FastifyInstance) {
   app.get("/api/dashboard", { preHandler: requireAuth }, async (req) => {
     const scope = req.centerId == null ? undefined : req.centerId;
-    const eqs = scope == null ? db.select().from(equipment).all() : db.select().from(equipment).where(eq(equipment.centerId, scope)).all();
-    const wos = scope == null ? db.select().from(workOrders).all() : db.select().from(workOrders).where(eq(workOrders.centerId, scope)).all();
-    const pms = scope == null ? db.select().from(pmSchedules).all() : db.select().from(pmSchedules).where(eq(pmSchedules.centerId, scope)).all();
-    const reqs = scope == null ? db.select().from(serviceRequests).all() : db.select().from(serviceRequests).where(eq(serviceRequests.centerId, scope)).all();
+    // Filtro por centro opcional; sql.raw recibe literales controlados, nunca
+    // entrada del usuario.
+    const c = (col: string) => (scope == null ? sql`` : sql` AND ${sql.raw(col)} = ${scope}`);
+    const q = <T>(query: SQL) => db.all<T>(query);
 
-    // Exclusión de equipos dados de baja (expediente archivado)
-    const activos = eqs.filter((e) => e.status !== "baja");
-    const byStatus = (s: string) => activos.filter((e) => e.status === s).length;
-
+    // ── Equipos activos (excluye bajas) por servicio y estado ──
+    // Devuelve pocas filas (servicios × estados), no el inventario completo.
+    const eqRows = q<{ department: string; status: string; n: number }>(sql`
+      SELECT department, status, count(*) AS n
+      FROM equipment
+      WHERE status != 'baja'${c("center_id")}
+      GROUP BY department, status`);
+    const byStatus: Record<string, number> = {};
     const porServicio: Record<string, number> = {};
-    for (const e of activos) porServicio[e.department] = (porServicio[e.department] ?? 0) + 1;
-
-    const abiertas = wos.filter((w) => !["completada", "cancelada"].includes(w.status));
-    const completadas = wos.filter((w) => w.closedAt);
-    const thisMonth = new Date();
-    const completadasMes = completadas.filter((w) => {
-      const d = new Date(w.closedAt!);
-      return d.getMonth() === thisMonth.getMonth() && d.getFullYear() === thisMonth.getFullYear();
-    }).length;
-
-    // MTTR: media de horas de las OTs completadas con horas registradas
-    const withHours = completadas.filter((w) => w.hours != null);
-    const mttrHoras = withHours.length
-      ? withHours.reduce((acc, w) => acc + (w.hours ?? 0), 0) / withHours.length
-      : 0;
-
-    // Coste medio de OT completada
-    const withCost = completadas.filter((w) => w.cost != null);
-    const costeMedio = withCost.length
-      ? Math.round((withCost.reduce((acc, w) => acc + (w.cost ?? 0), 0) / withCost.length) * 100) / 100
-      : 0;
-
-    // MTBF (simplificado): media de días entre cierres consecutivos por equipo
-    const correctiveClosed = completadas.filter((w) => w.type === "correctiva").sort((a, b) => a.closedAt!.localeCompare(b.closedAt!));
-    let mtbfDias = 0;
-    if (correctiveClosed.length >= 2) {
-      const intervals: number[] = [];
-      for (let i = 1; i < correctiveClosed.length; i++) {
-        intervals.push(
-          (new Date(correctiveClosed[i].closedAt!).getTime() - new Date(correctiveClosed[i - 1].closedAt!).getTime()) / 86400000
-        );
-      }
-      mtbfDias = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+    let totalActivos = 0;
+    for (const r of eqRows) {
+      totalActivos += r.n;
+      byStatus[r.status] = (byStatus[r.status] ?? 0) + r.n;
+      porServicio[r.department] = (porServicio[r.department] ?? 0) + r.n;
     }
 
-    const today = Date.now();
-    const vencido = pms.filter((p) => new Date(p.nextDue).getTime() < today).length;
-    const proximo = pms.filter((p) => {
-      const t = new Date(p.nextDue).getTime();
-      return t >= today && t - today < 7 * 86400000;
-    }).length;
-    const alDia = pms.length - vencido - proximo;
-    const cumplimiento = pms.length ? Math.round(((alDia + proximo) / pms.length) * 100) : 0;
+    // ── Órdenes de trabajo: abiertas, cierres del mes, MTTR y coste medio ──
+    const hoy = new Date();
+    const mesInicio = new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString();
+    const mesFin = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1).toISOString();
+    const wo = q<{
+      abiertas: number | null;
+      completadasMes: number | null;
+      mttr: number | null;
+      coste: number | null;
+    }>(sql`
+      SELECT
+        SUM(CASE WHEN status NOT IN ('completada', 'cancelada') THEN 1 ELSE 0 END) AS abiertas,
+        SUM(CASE WHEN closed_at >= ${mesInicio} AND closed_at < ${mesFin} THEN 1 ELSE 0 END) AS completadasMes,
+        AVG(CASE WHEN closed_at IS NOT NULL THEN hours END) AS mttr,
+        AVG(CASE WHEN closed_at IS NOT NULL THEN cost END) AS coste
+      FROM work_orders
+      WHERE 1 = 1${c("center_id")}`)[0];
 
-    const abiertos = reqs.filter((r) => r.status === "abierto").length;
+    // MTBF: media de días entre cierres consecutivos de correctivas (media de
+    // intervalos = (t_n - t_1) / (n - 1), igual que la versión anterior).
+    const mtbf = q<{ dias: number | null }>(sql`
+      WITH cerradas AS (
+        SELECT closed_at, LAG(closed_at) OVER (ORDER BY closed_at) AS prev
+        FROM work_orders
+        WHERE type = 'correctiva' AND closed_at IS NOT NULL${c("center_id")}
+      )
+      SELECT AVG(julianday(closed_at) - julianday(prev)) AS dias
+      FROM cerradas
+      WHERE prev IS NOT NULL`)[0];
+
+    // ── Preventivo: vencido, próximo (7 días) y cumplimiento ──
+    const ahoraIso = new Date().toISOString();
+    const horizonteIso = new Date(Date.now() + 7 * 86400000).toISOString();
+    const pm = q<{ vencido: number | null; proximo: number | null; total: number }>(sql`
+      SELECT
+        SUM(CASE WHEN next_due < ${ahoraIso} THEN 1 ELSE 0 END) AS vencido,
+        SUM(CASE WHEN next_due >= ${ahoraIso} AND next_due < ${horizonteIso} THEN 1 ELSE 0 END) AS proximo,
+        count(*) AS total
+      FROM pm_schedules
+      WHERE 1 = 1${c("center_id")}`)[0];
+
+    // ── Avisos abiertos ──
+    const avisos = q<{ abiertos: number | null }>(sql`
+      SELECT SUM(CASE WHEN status = 'abierto' THEN 1 ELSE 0 END) AS abiertos
+      FROM service_requests
+      WHERE 1 = 1${c("center_id")}`)[0];
+
+    const vencido = pm.vencido ?? 0;
+    const proximo = pm.proximo ?? 0;
+    const alDia = pm.total - vencido - proximo;
+    const cumplimiento = pm.total ? Math.round(((alDia + proximo) / pm.total) * 100) : 0;
 
     return {
-      equipment: { total: activos.length, operativo: byStatus("operativo"), averiado: byStatus("averiado"), enMantenimiento: byStatus("en_mantenimiento"), porServicio },
-      workOrders: { abiertas: abiertas.length, completadasMes, mttrHoras: Math.round(mttrHoras * 10) / 10, mtbfDias: Math.round(mtbfDias * 10) / 10, costeMedio },
+      equipment: {
+        total: totalActivos,
+        operativo: byStatus.operativo ?? 0,
+        averiado: byStatus.averiado ?? 0,
+        enMantenimiento: byStatus.en_mantenimiento ?? 0,
+        porServicio,
+      },
+      workOrders: {
+        abiertas: wo.abiertas ?? 0,
+        completadasMes: wo.completadasMes ?? 0,
+        mttrHoras: Math.round((wo.mttr ?? 0) * 10) / 10,
+        mtbfDias: Math.round((mtbf.dias ?? 0) * 10) / 10,
+        costeMedio: Math.round((wo.coste ?? 0) * 100) / 100,
+      },
       pm: { cumplimiento, alDia, proximo, vencido },
-      requests: { abiertos },
+      requests: { abiertos: avisos.abiertos ?? 0 },
     };
   });
 }

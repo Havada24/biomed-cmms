@@ -508,6 +508,60 @@ WHERE center_id = 1;`);
       }
     },
   },
+  {
+    version: "0006",
+    name: "indices_consultas",
+    up: () => {
+      // Índices para los puntos calientes medidos en la prueba de concurrencia
+      // (docs/RENDIMIENTO.md): filtrados por centro, listados paginados,
+      // ordenaciones por fecha y estado, y la agenda de preventivo. Sin ellos
+      // cada petición recorre la tabla completa (fine con 100 filas; con
+      // decenas de miles domina el coste de la consulta).
+      const idx = [
+        "CREATE INDEX IF NOT EXISTS idx_equipment_center ON equipment (center_id);",
+        "CREATE INDEX IF NOT EXISTS idx_equipment_center_status ON equipment (center_id, status);",
+        "CREATE INDEX IF NOT EXISTS idx_equipment_department ON equipment (department);",
+        "CREATE INDEX IF NOT EXISTS idx_work_orders_center_status ON work_orders (center_id, status);",
+        "CREATE INDEX IF NOT EXISTS idx_work_orders_closed_at ON work_orders (closed_at);",
+        "CREATE INDEX IF NOT EXISTS idx_work_orders_equipment ON work_orders (equipment_id);",
+        "CREATE INDEX IF NOT EXISTS idx_service_requests_center_status ON service_requests (center_id, status);",
+        "CREATE INDEX IF NOT EXISTS idx_pm_schedules_center_due ON pm_schedules (center_id, next_due);",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_recipient_read ON notifications (recipient, read);",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_center_created ON notifications (center_id, created_at);",
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log (created_at);",
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_actor ON audit_log (actor);",
+      ];
+      for (const statement of idx) sqlite.exec(statement);
+      console.log(`   + ${idx.length} índices para listados y agregados`);
+    },
+  },
+  {
+    version: "0007",
+    name: "indices_notificaciones",
+    up: () => {
+      // La campana (/api/notifications/mine) consulta por centro + destinatario
+      // ("role:<rol>") ordenando por fecha; sin un índice que combine ambas
+      // cláusulas recorría las ~59.000 notificaciones acumuladas (~27 ms por
+      // petición) y es el endpoint que la web sondea cada 60 s por usuario.
+      const idx = [
+        "CREATE INDEX IF NOT EXISTS idx_notifications_center_recipient_created ON notifications (center_id, recipient, created_at);",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_center_recipient_read ON notifications (center_id, recipient, read);",
+      ];
+      for (const statement of idx) sqlite.exec(statement);
+      console.log(`   + ${idx.length} índices de notificaciones`);
+    },
+  },
+  {
+    version: "0008",
+    name: "analyze_planificador",
+    up: () => {
+      // Estadísticas para el optimizador de SQLite: sin ellas el planificador
+      // eligía recorrer la tabla completa en la campana (27 ms) en lugar de
+      // usar los índices de la migración 0007 (0,17 ms). Con datos grandes se
+      // recomienda repetirlo como mantenimiento (ver docs/RENDIMIENTO.md).
+      sqlite.exec("ANALYZE");
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */
