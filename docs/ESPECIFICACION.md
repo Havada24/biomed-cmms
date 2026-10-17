@@ -68,6 +68,9 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 
 ### 3.7 KPIs (dashboard) ✅
 - % cumplimiento PM, MTBF, MTTR, OTs abiertas, avisos pendientes, stock bajo mínimo y panel de pendientes priorizado.
+- Todos los indicadores se calculan con agregados SQL (`GROUP BY`, `AVG`, `SUM(CASE)`, ventanas
+  `LAG`): cargar tablas enteras para agregar en memoria degradaba linealmente con el volumen
+  (47 ms/petición con 19.000 avisos). Coste objetivo < 10 ms; techo y cifras en `docs/RENDIMIENTO.md`.
 
 ### 3.8 Repuestos y consumibles ✅
 - Stock con mínimo de reposición (semáforo "bajo mínimo"), coste unitario y ubicación.
@@ -159,6 +162,20 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
   exportación contable por la API pública (`/api/public/v1/export/equipment|work-orders|consumptions`
   en CSV/JSON, aislada por la clave). Contratos pueden enlazar proveedor del maestro.
   Aislamiento y reglas verificados por tests (`erp.test.ts`, 13 casos).
+- ✅ **Tanda 7 (robustez y acabado)**:
+  - **Centros borrables** por el superadmin desde Configuración, solo si están vacíos
+    (el histórico clínico no se destruye): `DELETE /api/centers/:id` responde 404/400/409 con el
+    desglose de uso. Detección de uso por catálogo SQLite, así que cubre tablas nuevas.
+  - **Modo oscuro corregido**: las reglas de paleta de `index.css` iban sin capa y ganaban a
+    todas las utilidades de Tailwind; ahora llevan guarda `:not(:where([class*="dark:…"]))`,
+    existen reglas de `:hover`/`:focus` (antes muertos en oscuro) y la escala de texto se
+    reajusta (sidebar y rótulos secundarios AA). Auditoría de contraste: 0 fallos en 9 páginas.
+  - **Rendimiento y concurrencia**: informe con mediciones reales y recomendaciones
+    (`docs/RENDIMIENTO.md`, reproducible con `scripts/loadtest.mjs`): ~300 req/s de mezcla
+    realista con cero errores (≈150 usuarios activos simultáneos por proceso). Correcciones
+    incluidas: agregación en SQL del dashboard y del panel de notificaciones, `read-all` en un
+    único UPDATE, 14 índices (migraciones 0006–0007) y `ANALYZE` (0008); rate limit global
+    configurable con `RATE_LIMIT_MAX`.
 - ☐ Modelo SaaS con self-host free
 
 ## 6. Modelo de datos (resumen)

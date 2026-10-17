@@ -22,8 +22,11 @@ biomed-cmms/
 │   └── api/          # API REST Fastify
 ├── packages/
 │   └── shared/       # Schemas Zod + tipos compartidos
+├── scripts/
+│   └── loadtest.mjs  # generador de carga sin dependencias (docs/RENDIMIENTO.md)
 └── docs/
-    └── ESPECIFICACION.md
+    ├── ESPECIFICACION.md
+    └── RENDIMIENTO.md    # pruebas de concurrencia, techo real y recomendaciones
 ```
 
 ## Desarrollo
@@ -78,7 +81,7 @@ La web es **instalable** (manifest + iconos) y funciona **offline en modo lectur
 ## Verificación (tests)
 
 ```bash
-npm test               # suite vitest del API: 84 tests (BD aislada en /tmp, sin tocar la real)
+npm test               # suite vitest del API: 89 tests (BD aislada en /tmp, sin tocar la real)
 npm run typecheck      # typecheck API + Web
 ```
 
@@ -101,9 +104,10 @@ Cubre cinco suites:
   webhooks (validación, secreto de firma, entrega firmada HMAC-SHA256 verificada
   contra un receptor local, disparo real del evento `aviso.created` por QR y
   contadores de éxito/fallo).
-- **Multi-centro (13):** aislamiento por centro en rutas de equipos, OTs, avisos,
+- **Multi-centro (18):** aislamiento por centro en rutas de equipos, OTs, avisos,
   repuestos, contratos, usuarios y ajustes; cabecera `X-Centro`, permisos del
-  superadmin global y selección de centro.
+  superadmin global, selección de centro y **borrado de centros** (solo si están
+  vacíos; 409 con el desglose de uso en caso contrario).
 - **ERP (13):** maestro de proveedores (CIF único por centro, baja lógica),
   órdenes de compra `OC-<año>-<NNN>` con recepción parcial/total (reposición de
   stock + webhook `po.received`), exportación contable CSV/JSON de la API pública
@@ -147,6 +151,10 @@ docker compose up -d --build   # SPA → http://localhost:8080
   precarga credenciales demo.
 - `ALLOWED_ORIGINS=a,https://dominio` restringe CORS a una lista; sin la variable
   solo se aceptan mismo origen y orígenes `localhost`/`127.0.0.1` (dev).
+- `RATE_LIMIT_MAX` ajusta el límite global de peticiones por IP y minuto
+  (por defecto 600). En despliegues con IP compartida (hospital tras un NAT o un
+  proxy) conviene subirlo; el límite estricto de login (10/min) no cambia.
+  Techo medido y recomendaciones de escalado en `docs/RENDIMIENTO.md`.
 - La BD y los adjuntos persisten en el volumen `biomed-data`.
 - La SPA se sirve como **PWA**: `sw.js`/`manifest.webmanifest`/`index.html` con `Cache-Control: no-cache`
   y `assets/*` (con hash) con caché larga e inmutable — ver `deploy/nginx.conf` y `deploy/security-headers.conf`.
@@ -212,6 +220,15 @@ echo -n "$(cat body.json)" | openssl dgst -sha256 -hmac "$SECRETO" | awk '{print
 Cada suscripción guarda contadores de éxito/fallo y el último estado HTTP; desde la UI
 se puede enviar un **evento de prueba** (`POST /api/admin/webhooks/:id/test`).
 
+## Rendimiento y concurrencia
+
+Medido con `scripts/loadtest.mjs` sobre una BD con 19.310 avisos y 59.028 notificaciones
+(4 núcleos, un solo proceso): **~300 peticiones/segundo** de mezcla realista con cero
+errores, equivalente a **~150 usuarios activos simultáneos** con margen (o ~1.200 con uso
+normal de listados y sondeos). El informe completo, los defectos corregidos (dashboard
+agregado en SQL, índices, `ANALYZE`) y las recomendaciones de despliegue y escalado están en
+[`docs/RENDIMIENTO.md`](docs/RENDIMIENTO.md).
+
 ## Estado
 
 **MVP completado** y vuelta de calidad aplicada: calibración ISO/IEC 17025, calidad ISO 9001 (NCs),
@@ -228,6 +245,11 @@ con sistemas externos (BIE/HIS/BI).
 - ✅ **Integración ERP** (tanda 6): maestro de proveedores, órdenes de compra numeradas por
   centro con recepción parcial y webhook `po.received`, y exportación contable en CSV/JSON
   por la API pública (equipos, OTs completadas y consumos de repuestos).
+- ✅ **Tanda 7**: **borrado de centros** desde Configuración (solo si están vacíos, con el
+  histórico clínico intacto), **modo oscuro corregido** (estados interactivos y variantes
+  `dark:*` que no llegaban a aplicarse) y **trabajo de rendimiento**: informe de concurrencia
+  con `scripts/loadtest.mjs`, agregación en SQL del dashboard, índices, `ANALYZE` y rate limit
+  configurable (`RATE_LIMIT_MAX`). Detalle en `docs/RENDIMIENTO.md`.
 - ☐ **Modelo SaaS** con self-host free (pendiente).
 
 Detalle con estado por módulo en `docs/ESPECIFICACION.md`.
