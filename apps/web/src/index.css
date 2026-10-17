@@ -19,66 +19,120 @@ body {
 }
 
 /* ── Paleta oscura (vía overrides de utilidades Tailwind) ─────────
-   Estrategia: los componentes compartidos usan variantes `dark:` propias,
-   y estas reglas (sin @layer, por eso ganan a las utilidades en cascade)
-   oscurecen el resto de surfaces/textos que aún usan clases claras.     */
-.dark .bg-white { background-color: #0f172a; }                      /* surface principal */
-.dark .bg-white\/95 { background-color: rgb(15 23 42 / 0.95); }     /* barra de selección */
-.dark .bg-white\/90 { background-color: rgb(15 23 42 / 0.9); }      /* botón adjunto */
-.dark .bg-slate-50 { background-color: #1e293b; }
-.dark .bg-slate-50\/40 { background-color: rgb(30 41 59 / 0.4); }
-.dark .bg-slate-50\/60 { background-color: rgb(30 41 59 / 0.6); }
-.dark .bg-slate-100 { background-color: #1e293b; }
-.dark .bg-slate-200 { background-color: #334155; }
-.dark .bg-slate-900\/50 { background-color: rgb(2 6 23 / 0.75); }   /* overlay modal */
+   Cómo funciona (importante):
+   1) Estas reglas van SIN @layer, por eso ganan a las utilidades en la
+      cascada y oscurecen superficies/textos/bordes que aún usan clases
+      pensadas para fondo claro.
+   2) Cada regla lleva `:not(:where([class*="dark:<prop>-"]))`: si el
+      componente ya declara su variante `dark:*` explícita, esta regla no
+      interviene y manda el diseño del componente. Sin esa guarda, ese
+      `dark:` no llegaba a aplicarse nunca (y sus `dark:hover:*` morían).
+   3) Más abajo hay un bloque de estados (`:hover`/`:focus`): sin él, las
+      reglas de esta sección dejaban los estados muertos en oscuro
+      (botones que no reaccionaban) o destellaban en claro.             */
+.dark .bg-white:not(:where([class*="dark:bg-"])) { background-color: #0f172a; }                 /* surface principal */
+.dark .bg-white\/95:not(:where([class*="dark:bg-"])) { background-color: rgb(15 23 42 / 0.95); } /* barra de selección */
+.dark .bg-white\/90:not(:where([class*="dark:bg-"])) { background-color: rgb(15 23 42 / 0.9); }  /* botón adjunto */
+.dark .bg-slate-50:not(:where([class*="dark:bg-"])) { background-color: #1e293b; }
+.dark .bg-slate-50\/40:not(:where([class*="dark:bg-"])) { background-color: rgb(30 41 59 / 0.4); }
+.dark .bg-slate-50\/60:not(:where([class*="dark:bg-"])) { background-color: rgb(30 41 59 / 0.6); }
+.dark .bg-slate-100:not(:where([class*="dark:bg-"])) { background-color: #1e293b; }
+.dark .bg-slate-200:not(:where([class*="dark:bg-"])) { background-color: #334155; }
+.dark .bg-slate-900\/50:not(:where([class*="dark:bg-"])) { background-color: rgb(2 6 23 / 0.75); } /* overlay modal */
 
-.dark .text-slate-900, .dark .text-slate-800 { color: #e2e8f0; }
-.dark .text-slate-700 { color: #cbd5e1; }
-.dark .text-slate-600 { color: #94a3b8; }
-.dark .text-slate-500 { color: #94a3b8; }
-.dark .text-slate-400 { color: #64748b; }
-.dark .text-slate-300 { color: #64748b; }
+/* Textos: tres escalones legibles sobre #020617/#0f172a/#1e293b.
+   (400 y 300 se suben: antes eran #64748b, que a 3,1:1 dejaba la barra
+   lateral y los rótulos secundarios apagados/incomparables al modo claro) */
+.dark .text-slate-900:not(:where([class*="dark:text-"])), .dark .text-slate-800:not(:where([class*="dark:text-"])) { color: #e2e8f0; }
+.dark .text-slate-700:not(:where([class*="dark:text-"])) { color: #cbd5e1; }
+.dark .text-slate-600:not(:where([class*="dark:text-"])) { color: #94a3b8; }
+.dark .text-slate-500:not(:where([class*="dark:text-"])) { color: #94a3b8; }
+.dark .text-slate-400:not(:where([class*="dark:text-"])) { color: #94a3b8; }
+.dark .text-slate-300:not(:where([class*="dark:text-"])) { color: #cbd5e1; }
 
-.dark .border-slate-100 { border-color: #1e293b; }
-.dark .border-slate-200 { border-color: #334155; }
-.dark .border-slate-300 { border-color: #475569; }
+/* Los `dark:text-*` explícitos resuelven contra la variable CLARA de
+   Tailwind (esta hoja no le habla a esas variables): slate-500/600 caían a
+   #64748b/#475569, casi ilegibles sobre fondo oscuro. Aquí se igualan al
+   valor de la escala anterior. */
+.dark .dark\:text-slate-500 { color: #94a3b8; }
+.dark .dark\:text-slate-600 { color: #94a3b8; }
+
+.dark .border-slate-100:not(:where([class*="dark:border-"])) { border-color: #1e293b; }
+.dark .border-slate-200:not(:where([class*="dark:border-"])) { border-color: #334155; }
+.dark .border-slate-300:not(:where([class*="dark:border-"])) { border-color: #475569; }
+.dark .border-slate-400:not(:where([class*="dark:border-"])) { border-color: #64748b; }
 .dark .divide-slate-100 > :not(:last-child) { border-color: #1e293b; }
 
 /* Filas/insights de éxito, aviso y error */
-.dark .bg-emerald-50, .dark .bg-emerald-50\/50 { background-color: rgb(2 44 34 / 0.6); }
-.dark .bg-rose-50, .dark .bg-rose-50\/50 { background-color: rgb(76 5 25 / 0.6); }
-.dark .bg-rose-50\/40 { background-color: rgb(76 5 25 / 0.4); }
-.dark .bg-amber-50 { background-color: #451a03; }
-.dark .bg-blue-50 { background-color: #172554; }
-.dark .text-emerald-600, .dark .text-emerald-700, .dark .text-emerald-800 { color: #6ee7b7; }
-.dark .text-rose-500, .dark .text-rose-600, .dark .text-rose-700, .dark .text-rose-800 { color: #fda4af; }
-.dark .text-amber-600, .dark .text-amber-700, .dark .text-amber-800 { color: #fcd34d; }
-.dark .text-blue-600, .dark .text-blue-700 { color: #93c5fd; }
-.dark .text-indigo-600, .dark .text-indigo-800 { color: #a5b4fc; }
-.dark .border-emerald-200, .dark .border-emerald-300, .dark .border-emerald-500 { border-color: #065f46; }
-.dark .border-rose-100, .dark .border-rose-200 { border-color: #9f1239; }
-.dark .border-amber-200 { border-color: #92400e; }
-.dark .border-blue-100, .dark .border-blue-200, .dark .border-blue-300 { border-color: #1e40af; }
+.dark .bg-emerald-50:not(:where([class*="dark:bg-"])), .dark .bg-emerald-50\/50:not(:where([class*="dark:bg-"])) { background-color: rgb(2 44 34 / 0.6); }
+.dark .bg-rose-50:not(:where([class*="dark:bg-"])), .dark .bg-rose-50\/50:not(:where([class*="dark:bg-"])) { background-color: rgb(76 5 25 / 0.6); }
+.dark .bg-rose-50\/40:not(:where([class*="dark:bg-"])) { background-color: rgb(76 5 25 / 0.4); }
+.dark .bg-amber-50:not(:where([class*="dark:bg-"])) { background-color: #451a03; }
+.dark .bg-blue-50:not(:where([class*="dark:bg-"])) { background-color: #172554; }
+.dark .bg-blue-50\/40:not(:where([class*="dark:bg-"])) { background-color: rgb(23 37 84 / 0.4); }
+.dark .bg-blue-50\/60:not(:where([class*="dark:bg-"])) { background-color: rgb(23 37 84 / 0.6); }
+.dark .bg-blue-100:not(:where([class*="dark:bg-"])) { background-color: #1e40af; }   /* círculo icono + chip */
+.dark .bg-indigo-50:not(:where([class*="dark:bg-"])) { background-color: #1e1b4b; }
+.dark .text-emerald-600:not(:where([class*="dark:text-"])), .dark .text-emerald-700:not(:where([class*="dark:text-"])), .dark .text-emerald-800:not(:where([class*="dark:text-"])) { color: #6ee7b7; }
+.dark .text-rose-500:not(:where([class*="dark:text-"])), .dark .text-rose-600:not(:where([class*="dark:text-"])), .dark .text-rose-700:not(:where([class*="dark:text-"])), .dark .text-rose-800:not(:where([class*="dark:text-"])) { color: #fda4af; }
+.dark .text-amber-600:not(:where([class*="dark:text-"])), .dark .text-amber-700:not(:where([class*="dark:text-"])), .dark .text-amber-800:not(:where([class*="dark:text-"])) { color: #fcd34d; }
+.dark .text-blue-600:not(:where([class*="dark:text-"])), .dark .text-blue-700:not(:where([class*="dark:text-"])) { color: #93c5fd; }
+.dark .text-indigo-600:not(:where([class*="dark:text-"])), .dark .text-indigo-700:not(:where([class*="dark:text-"])), .dark .text-indigo-800:not(:where([class*="dark:text-"])) { color: #a5b4fc; }
+.dark .border-emerald-200:not(:where([class*="dark:border-"])), .dark .border-emerald-300:not(:where([class*="dark:border-"])), .dark .border-emerald-500:not(:where([class*="dark:border-"])) { border-color: #065f46; }
+.dark .border-rose-100:not(:where([class*="dark:border-"])), .dark .border-rose-200:not(:where([class*="dark:border-"])) { border-color: #9f1239; }
+.dark .border-amber-200:not(:where([class*="dark:border-"])) { border-color: #92400e; }
+.dark .border-blue-100:not(:where([class*="dark:border-"])), .dark .border-blue-200:not(:where([class*="dark:border-"])), .dark .border-blue-300:not(:where([class*="dark:border-"])) { border-color: #1e40af; }
 
 /* Badges de estado (statusColor) */
-.dark .bg-emerald-100 { background-color: #064e3b; }
-.dark .bg-amber-100 { background-color: #78350f; }
-.dark .bg-rose-100 { background-color: #4c0519; }
-.dark .bg-sky-100 { background-color: #0c4a6e; }
-.dark .bg-indigo-100 { background-color: #312e81; }
-.dark .bg-orange-100 { background-color: #7c2d12; }
-.dark .text-emerald-800 { color: #6ee7b7; }
-.dark .text-amber-800 { color: #fcd34d; }
-.dark .text-rose-800 { color: #fda4af; }
-.dark .text-sky-800 { color: #7dd3fc; }
-.dark .text-indigo-800 { color: #a5b4fc; }
-.dark .text-orange-800 { color: #fdba74; }
-.dark .border-emerald-200 { border-color: #065f46; }
-.dark .border-amber-200 { border-color: #92400e; }
-.dark .border-rose-200 { border-color: #9f1239; }
-.dark .border-sky-200 { border-color: #155e75; }
-.dark .border-indigo-200 { border-color: #3730a3; }
-.dark .border-orange-200 { border-color: #9a3412; }
+.dark .bg-emerald-100:not(:where([class*="dark:bg-"])) { background-color: #064e3b; }
+.dark .bg-amber-100:not(:where([class*="dark:bg-"])) { background-color: #78350f; }
+.dark .bg-rose-100:not(:where([class*="dark:bg-"])) { background-color: #4c0519; }
+.dark .bg-sky-100:not(:where([class*="dark:bg-"])) { background-color: #0c4a6e; }
+.dark .bg-indigo-100:not(:where([class*="dark:bg-"])) { background-color: #312e81; }
+.dark .bg-orange-100:not(:where([class*="dark:bg-"])) { background-color: #7c2d12; }
+.dark .text-emerald-800:not(:where([class*="dark:text-"])) { color: #6ee7b7; }
+.dark .text-amber-800:not(:where([class*="dark:text-"])) { color: #fcd34d; }
+.dark .text-rose-800:not(:where([class*="dark:text-"])) { color: #fda4af; }
+.dark .text-sky-800:not(:where([class*="dark:text-"])) { color: #7dd3fc; }
+.dark .text-indigo-800:not(:where([class*="dark:text-"])) { color: #a5b4fc; }
+.dark .text-orange-800:not(:where([class*="dark:text-"])) { color: #fdba74; }
+.dark .border-emerald-200:not(:where([class*="dark:border-"])) { border-color: #065f46; }
+.dark .border-amber-200:not(:where([class*="dark:border-"])) { border-color: #92400e; }
+.dark .border-rose-200:not(:where([class*="dark:border-"])) { border-color: #9f1239; }
+.dark .border-sky-200:not(:where([class*="dark:border-"])) { border-color: #155e75; }
+.dark .border-indigo-200:not(:where([class*="dark:border-"])) { border-color: #3730a3; }
+.dark .border-orange-200:not(:where([class*="dark:border-"])) { border-color: #9a3412; }
+
+/* ── Estados interactivos en oscuro ─────────────────────────────────
+   Las reglas de arriba son sin capa y ganan a `:hover`/`:focus` (que sí
+   están en @layer utilities), así que sin este bloque los botones no
+   cambiaban al pasar el ratón y algunos destellaban en claro.
+   Misma guarda: si el componente trae su `dark:hover:*`, manda ese.    */
+.dark .hover\:bg-slate-50:not(:where([class*="dark:hover:bg-"])):hover { background-color: #1e293b; }
+.dark .hover\:bg-slate-100:not(:where([class*="dark:hover:bg-"])):hover { background-color: #1e293b; }
+.dark .hover\:bg-blue-50:not(:where([class*="dark:hover:bg-"])):hover { background-color: #172554; }
+.dark .hover\:bg-blue-100:not(:where([class*="dark:hover:bg-"])):hover { background-color: #1e40af; }
+.dark .hover\:bg-emerald-50:not(:where([class*="dark:hover:bg-"])):hover { background-color: rgb(2 44 34 / 0.6); }
+.dark .hover\:bg-rose-50:not(:where([class*="dark:hover:bg-"])):hover { background-color: rgb(76 5 25 / 0.6); }
+.dark .hover\:bg-rose-100:not(:where([class*="dark:hover:bg-"])):hover { background-color: #4c0519; }
+.dark .hover\:bg-indigo-100:not(:where([class*="dark:hover:bg-"])):hover { background-color: #312e81; }
+
+.dark .hover\:text-white:not(:where([class*="dark:hover:text-"])):hover { color: #fff; }
+.dark .hover\:text-slate-200:not(:where([class*="dark:hover:text-"])):hover { color: #e2e8f0; }
+.dark .hover\:text-slate-300:not(:where([class*="dark:hover:text-"])):hover { color: #cbd5e1; }
+.dark .hover\:text-slate-600:not(:where([class*="dark:hover:text-"])):hover { color: #94a3b8; }
+.dark .hover\:text-slate-700:not(:where([class*="dark:hover:text-"])):hover { color: #cbd5e1; }
+.dark .hover\:text-slate-900:not(:where([class*="dark:hover:text-"])):hover { color: #e2e8f0; }
+.dark .hover\:text-blue-600:not(:where([class*="dark:hover:text-"])):hover { color: #93c5fd; }
+.dark .hover\:text-rose-600:not(:where([class*="dark:hover:text-"])):hover { color: #fda4af; }
+.dark .hover\:text-emerald-600:not(:where([class*="dark:hover:text-"])):hover { color: #6ee7b7; }
+
+/* Bordes: al pasar el ratón/foco se ACLARAN (feedback visible) */
+.dark .hover\:border-blue-300:not(:where([class*="dark:hover:border-"])):hover { border-color: #3b82f6; }
+.dark .hover\:border-emerald-300:not(:where([class*="dark:hover:border-"])):hover { border-color: #10b981; }
+.dark .focus\:border-blue-500:not(:where([class*="dark:focus:border-"])):focus { border-color: #3b82f6; }
+.dark .focus\:border-emerald-500:not(:where([class*="dark:focus:border-"])):focus { border-color: #10b981; }
+.dark .placeholder\:text-slate-500::placeholder { color: #94a3b8; }
 
 /* Anillo de foco (inputs) visible en oscuro */
 .dark .focus\:ring-blue-100:focus {
