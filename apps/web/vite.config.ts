@@ -3,13 +3,18 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// Destino del proxy API en desarrollo. Por defecto :4000; se puede cambiar con
+// BIOMED_API_URL si ese puerto ya lo usa otro proyecto (p. ej.
+// `BIOMED_API_URL=http://localhost:4010 PORT=4010 npm run dev`).
+const apiTarget = process.env.BIOMED_API_URL ?? "http://localhost:4000";
+
 const apiProxy = {
   "/api": {
-    target: "http://localhost:4000",
+    target: apiTarget,
     changeOrigin: true,
   },
   "/uploads": {
-    target: "http://localhost:4000",
+    target: apiTarget,
     changeOrigin: true,
   },
 };

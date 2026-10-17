@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ClipboardCopy, Database, Factory, ImagePlus, KeyRound, Link2, Mail, Paperclip, Play, Plus, Power, Save, Send, Trash2, Webhook, XCircle } from "lucide-react";
 import type { Center, CenterSettings, Notification, Paged, PublicSettings, ShareLink, SmtpSettings, Supplier } from "@biomed/shared";
 import { defaultCenterSettings, defaultSmtpSettings } from "@biomed/shared";
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut, getCenterId, setCenterId } from "../api";
+import { CENTER_CHANGED_EVENT, apiDelete, apiGet, apiPatch, apiPost, apiPut, getCenterId, setCenterId } from "../api";
 import { Badge, Button, Card, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
 import { useToast } from "../components/Toast";
 import { useAuth } from "../auth";
@@ -34,9 +34,24 @@ export default function Settings() {
   const [centerMsg, setCenterMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Centro activo: cambia desde la barra lateral o desde "Trabajar aquí" (Centros),
+  // así que se suscribe al evento en lugar de leerlo una sola vez.
+  const [centerId, setCenterIdState] = useState<number | null>(getCenterId);
+  useEffect(() => {
+    const sync = () => setCenterIdState(getCenterId());
+    window.addEventListener(CENTER_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(CENTER_CHANGED_EVENT, sync);
+  }, []);
+
+  // El superadmin con la vista "Todos los centros" no tiene centro activo y la API
+  // responde 400 a /api/settings: no se pide y se explica en la interfaz (evita el
+  // formulario vacío y los errores en consola). Al elegir centro se carga sola.
+  const sinCentro = isSuperadmin && centerId == null;
+
   const { data: settings } = useQuery({
-    queryKey: ["settings"],
+    queryKey: ["settings", centerId],
     queryFn: () => apiGet<SettingsResponse>("/api/settings"),
+    enabled: !sinCentro,
   });
   const { data: notifications } = useQuery({
     queryKey: ["notifications"],
@@ -118,129 +133,149 @@ export default function Settings() {
       <div className="grid gap-6 lg:grid-cols-2">
         {isSuperadmin && <CentersCard />}
 
-        <Card title="Centro sanitario" actions={<Building2 size={15} className="text-slate-300" />}>
-          <p className="mb-4 text-xs text-slate-500">
-            Estos datos aparecen en la cabecera de certificados e informes PDF. El nº de registro y el responsable técnico se usan en la
-            referencia normativa (RD 1616/2009 · UNE-EN 62353).
-          </p>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Nombre del centro*">
-                <input className={inputCls} value={cf.hospitalName} onChange={(e) => setC("hospitalName", e.target.value)} placeholder="Hospital General Universitario" />
-              </Field>
-              <Field label="Subnombre / servicio">
-                <input className={inputCls} value={cf.hospitalSubtitle} onChange={(e) => setC("hospitalSubtitle", e.target.value)} placeholder="Departamento de Ingeniería Biomédica" />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Nº de registro sanitario">
-                <input className={inputCls} value={cf.regNumber} onChange={(e) => setC("regNumber", e.target.value)} placeholder="RS-CM-2026-XXXXX" />
-              </Field>
-              <Field label="Responsable técnico">
-                <input className={inputCls} value={cf.techManager} onChange={(e) => setC("techManager", e.target.value)} placeholder="Ing. Jefe de Servicio" />
-              </Field>
-            </div>
-            <div className="flex items-center gap-4">
-              {cf.logo ? (
-                <img src={cf.logo} alt="Logo del centro" className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5" />
-              ) : (
-                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-300">
-                  <ImagePlus size={20} />
-                </div>
-              )}
-              <div className="flex flex-col gap-1.5">
-                <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50">
-                  <ImagePlus size={14} /> Subir logo
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) onLogoFile(file);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-                {cf.logo && (
-                  <button
-                    type="button"
-                    onClick={() => setC("logo", "")}
-                    className="inline-flex w-fit items-center gap-1 text-xs text-rose-600 hover:underline"
-                  >
-                    <Trash2 size={12} /> Quitar logo
-                  </button>
-                )}
-                <p className="text-[11px] text-slate-400">PNG, JPG o SVG · máx. 500 KB. Se mostrará en la barra lateral.</p>
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-sm text-slate-600">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-blue-600"
-                checked={settings?.flags.requerirChecklistCierre ?? false}
-                onChange={(e) => toggleFlag.mutate(e.target.checked)}
-              />
-              Requerir checklist <b>completo y firmado</b> al cerrar órdenes de trabajo
-            </label>
-            <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-              {centerMsg && (
-                <p className={`text-xs ${centerMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>{centerMsg.text}</p>
-              )}
-              <Button onClick={() => saveCenter.mutate(cf)}><Save size={15} /> Guardar centro</Button>
-            </div>
-          </div>
-        </Card>
-
-        <Card title="Servidor SMTP (notificaciones por email)">
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Host">
-                <input className={inputCls} value={f.host} onChange={(e) => set("host", e.target.value)} placeholder="smtp.hospital.local" />
-              </Field>
-              <Field label="Puerto">
-                <input className={inputCls} type="number" value={f.port} onChange={(e) => set("port", Number(e.target.value))} />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Usuario">
-                <input className={inputCls} value={f.user} onChange={(e) => set("user", e.target.value)} placeholder="biomed@hospital.es" />
-              </Field>
-              <Field label="Contraseña">
-                <input className={inputCls} type="password" value={f.pass} onChange={(e) => set("pass", e.target.value)} placeholder="••••••••" />
-              </Field>
-            </div>
-            <Field label="Dirección 'De'">
-              <input className={inputCls} type="email" value={f.from} onChange={(e) => set("from", e.target.value)} placeholder="biomed@hospital.es" />
-            </Field>
-            <label className="flex items-center gap-2 text-sm text-slate-600">
-              <input type="checkbox" checked={f.secure} onChange={(e) => set("secure", e.target.checked)} className="h-4 w-4 accent-blue-600" />
-              Usar TLS/SSL (puerto 465)
-            </label>
-            <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-              <p className="text-xs text-slate-400">
-                Sin SMTP, los avisos quedan registrados como <b>pendientes</b> aquí.
+        {sinCentro && (
+          <Card title="Ajustes del centro" actions={<Building2 size={15} className="text-slate-300" />}>
+            <div className="space-y-2 text-sm text-slate-600">
+              <p>
+                La ficha del centro, el servidor SMTP y el flag de checklist se guardan{" "}
+                <b>por centro</b> y ahora mismo la vista está en <b>Todos los centros</b>, sin un centro
+                activo, así que todavía no se cargan.
               </p>
-              <Button onClick={() => save.mutate(f)}><Save size={15} /> Guardar SMTP</Button>
+              <p className="text-slate-500">
+                Elige un centro en el selector <b>Centro</b> de la barra lateral (o pulsa{" "}
+                <b>Trabajar aquí</b> en la tarjeta de centros) y estos ajustes aparecerán automáticamente.
+              </p>
             </div>
-          </div>
+          </Card>
+        )}
 
-          <div className="mt-5 border-t border-slate-100 pt-4">
-            <p className="mb-2 text-xs font-medium text-slate-600">Enviar prueba</p>
-            <div className="flex gap-2">
-              <input className={inputCls} type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="destino@ejemplo.es" />
-              <Button variant="secondary" onClick={() => testTo && test.mutate(testTo)} disabled={test.isPending}>
-                <Send size={15} /> Enviar
-              </Button>
-            </div>
-          </div>
+        {!sinCentro && (
+          <>
+            <Card title="Centro sanitario" actions={<Building2 size={15} className="text-slate-300" />}>
+              <p className="mb-4 text-xs text-slate-500">
+                Estos datos aparecen en la cabecera de certificados e informes PDF. El nº de registro y el responsable técnico se usan en la
+                referencia normativa (RD 1616/2009 · UNE-EN 62353).
+              </p>
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <Field label="Nombre del centro*">
+                    <input className={inputCls} value={cf.hospitalName} onChange={(e) => setC("hospitalName", e.target.value)} placeholder="Hospital General Universitario" />
+                  </Field>
+                  <Field label="Subnombre / servicio">
+                    <input className={inputCls} value={cf.hospitalSubtitle} onChange={(e) => setC("hospitalSubtitle", e.target.value)} placeholder="Departamento de Ingeniería Biomédica" />
+                  </Field>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <Field label="Nº de registro sanitario">
+                    <input className={inputCls} value={cf.regNumber} onChange={(e) => setC("regNumber", e.target.value)} placeholder="RS-CM-2026-XXXXX" />
+                  </Field>
+                  <Field label="Responsable técnico">
+                    <input className={inputCls} value={cf.techManager} onChange={(e) => setC("techManager", e.target.value)} placeholder="Ing. Jefe de Servicio" />
+                  </Field>
+                </div>
+                <div className="flex items-center gap-4">
+                  {cf.logo ? (
+                    <img src={cf.logo} alt="Logo del centro" className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5" />
+                  ) : (
+                    <div className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-300">
+                      <ImagePlus size={20} />
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1.5">
+                    <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50">
+                      <ImagePlus size={14} /> Subir logo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) onLogoFile(file);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {cf.logo && (
+                      <button
+                        type="button"
+                        onClick={() => setC("logo", "")}
+                        className="inline-flex w-fit items-center gap-1 text-xs text-rose-600 hover:underline"
+                      >
+                        <Trash2 size={12} /> Quitar logo
+                      </button>
+                    )}
+                    <p className="text-[11px] text-slate-400">PNG, JPG o SVG · máx. 500 KB. Se mostrará en la barra lateral.</p>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-sm text-slate-600">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-blue-600"
+                    checked={settings?.flags.requerirChecklistCierre ?? false}
+                    onChange={(e) => toggleFlag.mutate(e.target.checked)}
+                  />
+                  Requerir checklist <b>completo y firmado</b> al cerrar órdenes de trabajo
+                </label>
+                <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                  {centerMsg && (
+                    <p className={`text-xs ${centerMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>{centerMsg.text}</p>
+                  )}
+                  <Button onClick={() => saveCenter.mutate(cf)}><Save size={15} /> Guardar centro</Button>
+                </div>
+              </div>
+            </Card>
 
-          {msg && (
-            <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
-              {msg.text}
-            </p>
-          )}
-        </Card>
+            <Card title="Servidor SMTP (notificaciones por email)">
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <Field label="Host">
+                    <input className={inputCls} value={f.host} onChange={(e) => set("host", e.target.value)} placeholder="smtp.hospital.local" />
+                  </Field>
+                  <Field label="Puerto">
+                    <input className={inputCls} type="number" value={f.port} onChange={(e) => set("port", Number(e.target.value))} />
+                  </Field>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <Field label="Usuario">
+                    <input className={inputCls} value={f.user} onChange={(e) => set("user", e.target.value)} placeholder="biomed@hospital.es" />
+                  </Field>
+                  <Field label="Contraseña">
+                    <input className={inputCls} type="password" value={f.pass} onChange={(e) => set("pass", e.target.value)} placeholder="••••••••" />
+                  </Field>
+                </div>
+                <Field label="Dirección 'De'">
+                  <input className={inputCls} type="email" value={f.from} onChange={(e) => set("from", e.target.value)} placeholder="biomed@hospital.es" />
+                </Field>
+                <label className="flex items-center gap-2 text-sm text-slate-600">
+                  <input type="checkbox" checked={f.secure} onChange={(e) => set("secure", e.target.checked)} className="h-4 w-4 accent-blue-600" />
+                  Usar TLS/SSL (puerto 465)
+                </label>
+                <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                  <p className="text-xs text-slate-400">
+                    Sin SMTP, los avisos quedan registrados como <b>pendientes</b> aquí.
+                  </p>
+                  <Button onClick={() => save.mutate(f)}><Save size={15} /> Guardar SMTP</Button>
+                </div>
+              </div>
+
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                <p className="mb-2 text-xs font-medium text-slate-600">Enviar prueba</p>
+                <div className="flex gap-2">
+                  <input className={inputCls} type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="destino@ejemplo.es" />
+                  <Button variant="secondary" onClick={() => testTo && test.mutate(testTo)} disabled={test.isPending}>
+                    <Send size={15} /> Enviar
+                  </Button>
+                </div>
+              </div>
+
+              {msg && (
+                <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                  {msg.text}
+                </p>
+              )}
+            </Card>
+          </>
+        )}
 
         <Card title="Copia de seguridad de la base de datos" actions={<Database size={15} className="text-slate-300" />}>
           <p className="mb-4 text-xs text-slate-500">

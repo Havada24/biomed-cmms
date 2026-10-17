@@ -74,7 +74,7 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
 - Uso por OT y reposición por pedido de compra; historial de consumos por repuesto.
 - Paginación y ordenación server-side; alerta de stock bajo mínimo.
 
-### 3.12 Compras y proveedores (ERP) 🚧
+### 3.12 Compras y proveedores (ERP) ✅
 - Maestro de proveedores por centro: razón social, CIF único, contacto, email/teléfono,
   dirección y baja lógica; reutilizable en contratos y pedidos de compra.
 - Órdenes de compra numeradas `OC-<año>-<NNN>` por centro, con proveedor, centro de coste
@@ -153,11 +153,12 @@ y no cumplen la normativa española (UNE-EN 62353, RD 1616/2009) de serie.
   global (primer admin promovido automáticamente en la migración 0005 / `npm run db:bootstrap`)
   con selector de centro y cabecera `X-Centro`. Aislamiento verificado por tests
   (`multicentro.test.ts`, `erp.test.ts`).
-- 🚧 **Integración con ERP** (tanda 6, en curso): maestro de proveedores por centro (CIF único),
+- ✅ **Integración con ERP** (tanda 6): maestro de proveedores por centro (CIF único),
   órdenes de compra numeradas `OC-<año>-<NNN>` por centro con proveedor, centro de coste,
   fecha prevista y recepción parcial/total (reposición de stock + webhook `po.received`), y
   exportación contable por la API pública (`/api/public/v1/export/equipment|work-orders|consumptions`
   en CSV/JSON, aislada por la clave). Contratos pueden enlazar proveedor del maestro.
+  Aislamiento y reglas verificados por tests (`erp.test.ts`, 13 casos).
 - ☐ Modelo SaaS con self-host free
 
 ## 6. Modelo de datos (resumen)

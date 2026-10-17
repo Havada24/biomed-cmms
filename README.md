@@ -35,6 +35,13 @@ npm run db:seed      # carga datos de demostración
 npm run dev          # API :4000 + Web :5173
 ```
 
+Si el puerto 4000 ya lo está usando otro proyecto, cambia el destino del API (y su
+puerto) sin tocar código; la web elige el siguiente puerto libre:
+
+```bash
+PORT=4010 BIOMED_API_URL=http://localhost:4010 npm run dev   # API :4010 + Web :517x
+```
+
 Usuarios demo: `admin@demo.local` / `admin123` · `tecnico@demo.local` / `tecnico123`
 (las credenciales solo se precargan en el formulario de login en **desarrollo**; en producción el formulario arranca vacío)
 
@@ -71,11 +78,11 @@ La web es **instalable** (manifest + iconos) y funciona **offline en modo lectur
 ## Verificación (tests)
 
 ```bash
-npm test               # suite vitest del API: 58 tests (BD aislada en /tmp, sin tocar la real)
+npm test               # suite vitest del API: 84 tests (BD aislada en /tmp, sin tocar la real)
 npm run typecheck      # typecheck API + Web
 ```
 
-Cubre dos suites:
+Cubre cinco suites:
 
 - **Smoke (23):** health, login (éxito/fallo/rate-limit 10/min → 429), acceso protegido,
   bucle **IEC 62353 → NC automática + equipo averiado**, cierre de NC con eficacia
@@ -94,6 +101,13 @@ Cubre dos suites:
   webhooks (validación, secreto de firma, entrega firmada HMAC-SHA256 verificada
   contra un receptor local, disparo real del evento `aviso.created` por QR y
   contadores de éxito/fallo).
+- **Multi-centro (13):** aislamiento por centro en rutas de equipos, OTs, avisos,
+  repuestos, contratos, usuarios y ajustes; cabecera `X-Centro`, permisos del
+  superadmin global y selección de centro.
+- **ERP (13):** maestro de proveedores (CIF único por centro, baja lógica),
+  órdenes de compra `OC-<año>-<NNN>` con recepción parcial/total (reposición de
+  stock + webhook `po.received`), exportación contable CSV/JSON de la API pública
+  aislada por el centro de la clave, y contrato enlazado a proveedor.
 
 CI en GitHub Actions: job **API** (typecheck + tests) y job **Web** (typecheck + build SPA).
 
@@ -211,8 +225,9 @@ con sistemas externos (BIE/HIS/BI).
 **v0.3 en curso**:
 - ✅ **Multi-centro / multi-tenant** (tanda 5): aislamiento por centro en todas las rutas,
   superadmin global con selector de centro y cabecera `X-Centro`.
-- 🚧 **Integración ERP** (tanda 6): maestro de proveedores, órdenes de compra numeradas por
+- ✅ **Integración ERP** (tanda 6): maestro de proveedores, órdenes de compra numeradas por
   centro con recepción parcial y webhook `po.received`, y exportación contable en CSV/JSON
   por la API pública (equipos, OTs completadas y consumos de repuestos).
+- ☐ **Modelo SaaS** con self-host free (pendiente).
 
 Detalle con estado por módulo en `docs/ESPECIFICACION.md`.

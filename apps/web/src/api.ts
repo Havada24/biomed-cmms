@@ -9,6 +9,13 @@ export function setToken(t: string | null) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+/**
+ * Se publica al cambiar el centro activo para que las pantallas que dependen de
+ * él (p. ej. Configuración) se recarguen aunque el cambio se haga en otra parte
+ * del árbol (selector de la barra lateral, "Trabajar aquí").
+ */
+export const CENTER_CHANGED_EVENT = "biomed:center-changed";
+
 /** Centro efectivo elegido por un superadministrador (X-Centro). */
 export function getCenterId(): number | null {
   const v = localStorage.getItem(CENTER_KEY);
@@ -17,6 +24,7 @@ export function getCenterId(): number | null {
 export function setCenterId(id: number | null) {
   if (id == null) localStorage.removeItem(CENTER_KEY);
   else localStorage.setItem(CENTER_KEY, String(id));
+  window.dispatchEvent(new Event(CENTER_CHANGED_EVENT));
 }
 
 export class ApiError extends Error {
