@@ -365,11 +365,17 @@ function CentersCard() {
     onError: (e) => toast.error((e as Error).message),
   });
 
+  const remove = useMutation({
+    mutationFn: (id: number) => apiDelete<{ ok: boolean }>(`/api/centers/${id}`),
+    onSuccess: () => { inval(); toast.success("Centro eliminado"); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "No se pudo eliminar el centro"),
+  });
+
   return (
     <Card title="Centros (multi‑centro)" actions={<Building2 size={15} className="text-slate-300" />}>
       <p className="mb-3 text-xs text-slate-500">
         Cada centro tiene sus equipos, OTs, repuestos y ajustes propios. Como administrador global puedes cambiar de centro desde la barra
-        lateral (o ver todos) y dar de alta o editar los centros del sistema.
+        lateral (o ver todos) y dar de alta, editar o borrar los centros del sistema.
       </p>
       <div className="mb-4">
         <Button onClick={() => setCreateOpen(true)}><Plus size={15} /> Crear centro</Button>
@@ -411,6 +417,22 @@ function CentersCard() {
                     className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-slate-100"
                   >
                     <Power size={13} />
+                  </button>
+                  <button
+                    title={
+                      active === c.id
+                        ? "No puedes borrar el centro en el que estás trabajando"
+                        : "Eliminar (solo si no tiene datos)"
+                    }
+                    disabled={active === c.id || remove.isPending}
+                    onClick={() =>
+                      confirm(
+                        `¿Eliminar el centro "${c.name}"?\n\nSolo es posible si el centro está vacío (sin usuarios, equipos, OTs…); si tiene datos, desactívalo en su lugar para conservar el histórico.\n\nEsta acción no se puede deshacer.`
+                      ) && remove.mutate(c.id)
+                    }
+                    className="rounded-lg border border-slate-300 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Trash2 size={13} />
                   </button>
                 </div>
               </div>

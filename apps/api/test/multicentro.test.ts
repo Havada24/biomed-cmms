@@ -229,3 +229,54 @@ describe("operaciones globales restringidas", () => {
     expect(auditGlobal.statusCode).toBe(200);
   });
 });
+
+describe("borrado de centros", () => {
+  it("solo el superadmin puede borrar centros", async () => {
+    const res = await app.inject({ method: "DELETE", url: "/api/centers/1", headers: auth(tokC2) });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("devuelve 404 si el centro no existe", async () => {
+    const res = await app.inject({ method: "DELETE", url: "/api/centers/99999", headers: auth(tokC1, null) });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("no deja borrar el centro en el que se está trabajando", async () => {
+    const res = await app.inject({ method: "DELETE", url: "/api/centers/1", headers: auth(tokC1, 1) });
+    expect(res.statusCode).toBe(400);
+    expect((res.json().error as string)).toMatch(/en el que estás trabajando/);
+  });
+
+  it("no borra un centro con datos: 409 con el desglose", async () => {
+    const res = await app.inject({ method: "DELETE", url: "/api/centers/1", headers: auth(tokC1, null) });
+    expect(res.statusCode).toBe(409);
+    const body = res.json() as { error: string; usage: Array<{ table: string; rows: number }> };
+    expect(body.usage.length).toBeGreaterThan(0);
+    expect(body.error).toMatch(/usuarios|equipos|OTs/);
+
+    // Sigue existiendo (el histórico no se destruye)
+    const list = await app.inject({ method: "GET", url: "/api/centers", headers: auth(tokC1, null) });
+    expect((list.json() as Array<{ id: number }>).some((c) => c.id === 1)).toBe(true);
+  });
+
+  it("borra un centro vacío y deja de existir", async () => {
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/centers",
+      headers: auth(tokC1, null),
+      payload: { name: "Centro para borrar", code: "borrar-me" },
+    });
+    expect(create.statusCode).toBe(201);
+    const id = (create.json().id as number) ?? 0;
+
+    const del = await app.inject({ method: "DELETE", url: `/api/centers/${id}`, headers: auth(tokC1, null) });
+    expect(del.statusCode).toBe(200);
+    expect(del.json()).toEqual({ ok: true });
+
+    const again = await app.inject({ method: "DELETE", url: `/api/centers/${id}`, headers: auth(tokC1, null) });
+    expect(again.statusCode).toBe(404);
+
+    const list = await app.inject({ method: "GET", url: "/api/centers", headers: auth(tokC1, null) });
+    expect((list.json() as Array<{ id: number }>).some((c) => c.id === id)).toBe(false);
+  });
+});
