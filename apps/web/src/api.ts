@@ -45,7 +45,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const res = await fetch(path, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      // Solo se declara JSON si de verdad se envía body: Fastify rechaza con 400
+      // un POST sin cuerpo si el content-type dice application/json.
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...centerHeaders(),
       ...(options.headers ?? {}),
