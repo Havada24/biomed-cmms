@@ -62,14 +62,15 @@ export function fmtMoney(n: number | null | undefined): string {
 // ── UI básica ─────────────────────────────────────────────────────
 export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={`rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700/70 dark:bg-slate-900 ${className}`}>
+    <div className={`relative overflow-hidden rounded-2xl border border-slate-200/70 bg-white/80 shadow-sm ring-1 ring-slate-900/5 backdrop-blur-xl transition hover:-translate-y-[1px] hover:shadow-md dark:border-slate-700/60 dark:bg-slate-900/80 dark:ring-white/5 ${className}`}>
+      <div className="pointer-events-none absolute -top-20 right-[-10%] h-40 w-72 rounded-full bg-gradient-to-br from-blue-400/20 to-violet-400/10 blur-3xl dark:from-blue-500/10 dark:to-violet-400/5" />
       {(title || actions) && (
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3 dark:border-slate-800">
+        <div className="relative flex items-center justify-between border-b border-slate-100/80 px-5 py-3 dark:border-slate-800/70">
           <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{title}</h2>
           {actions}
         </div>
       )}
-      <div className="p-5">{children}</div>
+      <div className="relative p-5">{children}</div>
     </div>
   );
 }
@@ -262,14 +263,30 @@ export function Pagination({ page, total, pageSize, onChange }: { page: number; 
   );
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, actions, gradient }: { title: string; subtitle?: string; actions?: ReactNode; gradient?: boolean }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100 sm:text-2xl">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+    <div className="mb-6">
+      {gradient ? (
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 via-white to-blue-50 p-5 shadow-sm dark:border-slate-700/70 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800">
+          <div className="absolute -right-24 -top-24 h-48 w-48 rounded-full bg-gradient-to-br from-blue-400/30 to-violet-500/20 blur-3xl dark:from-blue-500/20 dark:to-violet-400/10" />
+          <div className="absolute -left-24 bottom-0 h-44 w-44 rounded-full bg-gradient-to-tr from-emerald-400/20 to-blue-400/20 blur-3xl dark:from-emerald-500/10 dark:to-blue-400/10" />
+          <div className="relative flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">{title}</h1>
+              {subtitle && <p className="mt-1 text-sm text-slate-500 dark:text-slate-300">{subtitle}</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">{actions}</div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-slate-800 dark:text-slate-100 sm:text-2xl">{title}</h1>
+            {subtitle && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        </div>
+      )}
     </div>
   );
 }
