@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { equipment, parts, partUsages, pmSchedules, workOrders } from "../db/schema.ts";
@@ -87,55 +87,58 @@ export async function reportRoutes(app: FastifyInstance) {
     };
   });
 
-  // Informe TCO: coste real por equipo (OTs + repuestos consumidos + horas)
+  // Informe TCO: coste real por equipo (OTs + repuestos consumidos + horas).
+  // Agregación en SQL (SUM/COUNT + GROUP BY): antes traíamos todas las OTs y
+  // todos los consumos a JS y sumábamos en bucle.
   app.get("/api/reports/cost-per-equipment", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
     const centerId = req.centerId;
     const eqs = centerId == null ? db.select().from(equipment).all() : db.select().from(equipment).where(eq(equipment.centerId, centerId)).all();
-    const wos = centerId == null ? db.select().from(workOrders).all() : db.select().from(workOrders).where(eq(workOrders.centerId, centerId)).all();
-    const usages = db
+
+    const woAgg = db
       .select({
-        partId: partUsages.partId,
+        equipmentId: workOrders.equipmentId,
+        ots: count(),
+        horas: sql<number>`coalesce(sum(${workOrders.hours}), 0)`,
+        costeOts: sql<number>`coalesce(sum(${workOrders.cost}), 0)`,
+      })
+      .from(workOrders)
+      .where(centerId == null ? undefined : eq(workOrders.centerId, centerId))
+      .groupBy(workOrders.equipmentId)
+      .all();
+
+    const usageAgg = db
+      .select({
         equipmentId: partUsages.equipmentId,
-        qty: partUsages.qty,
-        unitCost: parts.unitCost,
-        partName: parts.name,
+        costeRepuestos: sql<number>`coalesce(sum(${parts.unitCost} * ${partUsages.qty}), 0)`,
       })
       .from(partUsages)
       .leftJoin(parts, eq(partUsages.partId, parts.id))
       .where(centerId == null ? undefined : eq(parts.centerId, centerId))
+      .groupBy(partUsages.equipmentId)
       .all();
 
-    const rows = new Map<number, { equipmentId: number; name: string; inventoryNo: string | null; department: string; ots: number; horas: number; costeOts: number; costeRepuestos: number; costeTotal: number }>();
-    for (const e of eqs) {
-      rows.set(e.id, {
+    const wosByEq = new Map(woAgg.map((w) => [w.equipmentId, w]));
+    const usageByEq = new Map(usageAgg.map((u) => [u.equipmentId, u]));
+
+    const rows = eqs.map((e) => {
+      const wo = wosByEq.get(e.id);
+      const us = usageByEq.get(e.id);
+      const costeOts = wo?.costeOts ?? 0;
+      const costeRepuestos = us?.costeRepuestos ?? 0;
+      return {
         equipmentId: e.id,
         name: e.name,
         inventoryNo: e.inventoryNo,
         department: e.department,
-        ots: 0,
-        horas: 0,
-        costeOts: 0,
-        costeRepuestos: 0,
-        costeTotal: 0,
-      });
-    }
-    for (const wo of wos) {
-      const r = rows.get(wo.equipmentId);
-      if (!r) continue;
-      r.ots++;
-      r.horas += wo.hours ?? 0;
-      r.costeOts += wo.cost ?? 0;
-    }
-    for (const u of usages) {
-      const r = u.equipmentId ? rows.get(u.equipmentId) : null;
-      if (!r) continue;
-      r.costeRepuestos += (u.unitCost ?? 0) * u.qty;
-    }
-    for (const r of rows.values()) r.costeTotal = r.costeOts + r.costeRepuestos;
+        ots: wo?.ots ?? 0,
+        horas: wo?.horas ?? 0,
+        costeOts,
+        costeRepuestos,
+        costeTotal: costeOts + costeRepuestos,
+      };
+    });
 
-    return [...rows.values()]
-      .filter((r) => r.ots > 0 || r.costeRepuestos > 0)
-      .sort((a, b) => b.costeTotal - a.costeTotal);
+    return rows.filter((r) => r.ots > 0 || r.costeRepuestos > 0).sort((a, b) => b.costeTotal - a.costeTotal);
   });
 
   // Informe anual RD 1616/2009: cobertura de verificaciones por servicio

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import fs from "node:fs";
 import path from "node:path";
-import { desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import {
@@ -24,20 +24,6 @@ function fieldValue(v: unknown): string {
   return "";
 }
 
-/** Etiqueta del equipo/instrumento asociado a un certificado (para el libro). */
-function entityOf(type: "verificacion" | "calibracion", refId: number): { entityName: string | null } | null {
-  if (type === "verificacion") {
-    const t = db.select().from(testResults).where(eq(testResults.id, refId)).get();
-    if (!t) return null;
-    const eqRow = db.select().from(equipment).where(eq(equipment.id, t.equipmentId)).get();
-    return { entityName: eqRow ? `${eqRow.name} (${eqRow.inventoryNo ?? eqRow.serial})` : `Equipo #${t.equipmentId}` };
-  }
-  const ev = db.select().from(calibrationEvents).where(eq(calibrationEvents.id, refId)).get();
-  if (!ev) return null;
-  const inst = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, ev.instrumentId)).get();
-  return { entityName: inst ? `${inst.name} (serie ${inst.serial})` : `Instrumento #${ev.instrumentId}` };
-}
-
 /** Centro al que pertenece la entidad referenciada por un certificado. */
 function entityCenter(type: "verificacion" | "calibracion", refId: number): number | null {
   if (type === "verificacion") {
@@ -55,26 +41,38 @@ function buildRefNo(type: "verificacion" | "calibracion", refId: number): string
   const year = new Date().getFullYear();
   let code = "???";
 
+  // Secuencia: cuántos certificados de la MISMA entidad (equipo o instrumento)
+  // existen ya. El recuento se hace con COUNT(*) + JOIN en SQL: antes cargábamos
+  // la tabla entera de certificados y llamábamos a entityOf() dos veces por fila.
+  let sameEntity = 0;
+
   if (type === "verificacion") {
-    const t = db.select().from(testResults).where(eq(testResults.id, refId)).get();
+    const t = db.select({ equipmentId: testResults.equipmentId }).from(testResults).where(eq(testResults.id, refId)).get();
     if (t) {
       const eqRow = db.select().from(equipment).where(eq(equipment.id, t.equipmentId)).get();
       code = eqRow?.inventoryNo ?? eqRow?.serial ?? `E${t.equipmentId}`;
+      sameEntity =
+        db
+          .select({ n: count() })
+          .from(certificates)
+          .innerJoin(testResults, eq(certificates.refId, testResults.id))
+          .where(and(eq(certificates.type, "verificacion"), eq(testResults.equipmentId, t.equipmentId)))
+          .get()?.n ?? 0;
     }
   } else {
-    const ev = db.select().from(calibrationEvents).where(eq(calibrationEvents.id, refId)).get();
+    const ev = db.select({ instrumentId: calibrationEvents.instrumentId }).from(calibrationEvents).where(eq(calibrationEvents.id, refId)).get();
     if (ev) {
       const inst = db.select().from(calibrationInstruments).where(eq(calibrationInstruments.id, ev.instrumentId)).get();
       code = inst?.serial ?? `I${ev.instrumentId}`;
+      sameEntity =
+        db
+          .select({ n: count() })
+          .from(certificates)
+          .innerJoin(calibrationEvents, eq(certificates.refId, calibrationEvents.id))
+          .where(and(eq(certificates.type, "calibracion"), eq(calibrationEvents.instrumentId, ev.instrumentId)))
+          .get()?.n ?? 0;
     }
   }
-
-  // Secuencia: cuántos certificados del mismo equipo (misma entidad) existen ya
-  const all = db.select().from(certificates).all();
-  const sameEntity = all.filter((c) => {
-    if (c.type !== type) return false;
-    return entityOf(type, c.refId)?.entityName === entityOf(type, refId)?.entityName;
-  }).length;
 
   const prefix = type === "verificacion" ? "VER" : "CAL";
   return `${prefix}-${code}-${year}-${String(sameEntity + 1).padStart(3, "0")}`;
@@ -89,14 +87,22 @@ export async function certificateRoutes(app: FastifyInstance) {
       .object({ type: z.enum(["verificacion", "calibracion"]), refId: z.coerce.number().int() })
       .safeParse(req.query);
     if (!q.success) return [];
-    const rows = db.select().from(certificates).where(eq(certificates.type, q.data.type)).all();
+    // Filtro en SQL (idx_certificates_type_ref): solo se resuelve el centro de
+    // las pocas filas del mismo equipo/instrumento, no de toda la tabla.
+    const rows = db
+      .select()
+      .from(certificates)
+      .where(and(eq(certificates.type, q.data.type), eq(certificates.refId, q.data.refId)))
+      .all();
     return rows
       .filter((c) => c.refId === q.data.refId)
       .filter((c) => req.centerId == null || entityCenter(c.type, c.refId) === req.centerId)
       .map(toPublic).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   });
 
-  // Libro de certificados: listado completo paginado con la entidad asociada
+  // Libro de certificados: listado paginado con la entidad asociada.
+  // JOINs, filtros, búsqueda y paginación en SQL: antes cargábamos la tabla
+  // entera, resolvíamos la entidad con N+1 consultas y paginábamos en memoria.
   app.get("/api/certificates/book", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
     const q = z
       .object({
@@ -107,15 +113,56 @@ export async function certificateRoutes(app: FastifyInstance) {
       })
       .parse(req.query);
 
-    let rows = db.select().from(certificates).orderBy(desc(certificates.createdAt)).all();
-    if (q.type) rows = rows.filter((c) => c.type === q.type);
-    rows = rows.filter((c) => req.centerId == null || entityCenter(c.type, c.refId) === req.centerId);
-    const withEntity = rows.map((c) => ({ ...toPublic(c), entityName: entityOf(c.type, c.refId)?.entityName ?? null }));
-    const needle = q.q?.toLowerCase();
-    const filtered = needle ? withEntity.filter((r) => (r.entityName ?? "").toLowerCase().includes(needle) || (r.refNo ?? "").toLowerCase().includes(needle) || r.signer.toLowerCase().includes(needle)) : withEntity;
-    const total = filtered.length;
-    const items = filtered.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
-    return { items, total, page: q.page, pageSize: q.pageSize };
+    // Entidad referenciada por cada certificado (equipo o instrumento)
+    const entityNameExpr = sql<string>`CASE
+      WHEN ${certificates.type} = 'verificacion'
+        THEN CASE WHEN ${equipment.name} IS NULL THEN 'Equipo #' || ${certificates.refId}
+                  ELSE ${equipment.name} || ' (' || coalesce(${equipment.inventoryNo}, ${equipment.serial}) || ')' END
+      ELSE CASE WHEN ${calibrationInstruments.name} IS NULL THEN 'Instrumento #' || ${certificates.refId}
+                ELSE ${calibrationInstruments.name} || ' (serie ' || ${calibrationInstruments.serial} || ')' END
+    END`;
+
+    const conds = [
+      // Aislamiento entre centros: el centro del certificado es el de su entidad
+      req.centerId == null ? undefined : sql`coalesce(${equipment.centerId}, ${calibrationInstruments.centerId}) = ${req.centerId}`,
+      q.type ? eq(certificates.type, q.type) : undefined,
+    ];
+
+    // Búsqueda por entidad / nº de referencia / firmante (comodines escapados)
+    if (q.q) {
+      const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+      conds.push(
+        sql`(lower(${entityNameExpr}) LIKE ${p} ESCAPE '\\' OR lower(${certificates.refNo}) LIKE ${p} ESCAPE '\\' OR lower(${certificates.signer}) LIKE ${p} ESCAPE '\\')`
+      );
+    }
+
+    // Los JOINs se repiten en el COUNT (SQLite no permite referir el mismo
+    // conjunto sin duplicar la consulta).
+    const total =
+      db
+        .select({ n: count() })
+        .from(certificates)
+        .leftJoin(testResults, and(eq(certificates.type, "verificacion"), eq(certificates.refId, testResults.id)))
+        .leftJoin(equipment, eq(testResults.equipmentId, equipment.id))
+        .leftJoin(calibrationEvents, and(eq(certificates.type, "calibracion"), eq(certificates.refId, calibrationEvents.id)))
+        .leftJoin(calibrationInstruments, eq(calibrationEvents.instrumentId, calibrationInstruments.id))
+        .where(and(...conds))
+        .get()?.n ?? 0;
+
+    const rows = db
+      .select({ row: certificates, entityName: entityNameExpr })
+      .from(certificates)
+      .leftJoin(testResults, and(eq(certificates.type, "verificacion"), eq(certificates.refId, testResults.id)))
+      .leftJoin(equipment, eq(testResults.equipmentId, equipment.id))
+      .leftJoin(calibrationEvents, and(eq(certificates.type, "calibracion"), eq(certificates.refId, calibrationEvents.id)))
+      .leftJoin(calibrationInstruments, eq(calibrationEvents.instrumentId, calibrationInstruments.id))
+      .where(and(...conds))
+      .orderBy(desc(certificates.createdAt))
+      .limit(q.pageSize)
+      .offset((q.page - 1) * q.pageSize)
+      .all();
+
+    return { items: rows.map((r) => ({ ...toPublic(r.row), entityName: r.entityName })), total, page: q.page, pageSize: q.pageSize };
   });
 
   // Subir el PDF de certificado generado (multipart) + auditar

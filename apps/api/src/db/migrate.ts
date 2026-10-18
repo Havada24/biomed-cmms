@@ -562,6 +562,31 @@ WHERE center_id = 1;`);
       sqlite.exec("ANALYZE");
     },
   },
+  {
+    version: "0009",
+    name: "indices_pendientes_certificados",
+    up: () => {
+      // Índices para los endpoints reescritos en SQL (tanda 8, docs/RENDIMIENTO.md):
+      // - /api/alerts ahora filtra repuestos, contratos, calibraciones y
+      //   garantías por centro + fecha con COUNT(*) en SQL.
+      // - /api/certificates/book pagina con ORDER BY created_at y la numeración
+      //   secuencial busca por (type, ref_id) con JOIN.
+      // - El informe TCO agrupa part_usages por equipo/repuesto.
+      const idx = [
+        "CREATE INDEX IF NOT EXISTS idx_parts_center ON parts (center_id);",
+        "CREATE INDEX IF NOT EXISTS idx_contracts_center ON contracts (center_id);",
+        "CREATE INDEX IF NOT EXISTS idx_contracts_end_date ON contracts (end_date);",
+        "CREATE INDEX IF NOT EXISTS idx_calibration_instruments_center_due ON calibration_instruments (center_id, next_due);",
+        "CREATE INDEX IF NOT EXISTS idx_equipment_warranty_until ON equipment (warranty_until);",
+        "CREATE INDEX IF NOT EXISTS idx_certificates_created ON certificates (created_at);",
+        "CREATE INDEX IF NOT EXISTS idx_certificates_type_ref ON certificates (type, ref_id);",
+        "CREATE INDEX IF NOT EXISTS idx_part_usages_equipment ON part_usages (equipment_id);",
+        "CREATE INDEX IF NOT EXISTS idx_part_usages_part ON part_usages (part_id);",
+      ];
+      for (const statement of idx) sqlite.exec(statement);
+      console.log(`   + ${idx.length} índices para pendientes, certificados y TCO`);
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */

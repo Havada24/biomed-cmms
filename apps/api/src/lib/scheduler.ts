@@ -12,6 +12,7 @@ import {
 } from "../db/schema.ts";
 import { notifyAll } from "./notify.ts";
 import { audit } from "./audit.ts";
+import { pruneOldLogs } from "./retention.ts";
 import { getSetting, setSetting } from "./settings.ts";
 import { backupDatabase } from "./backup.ts";
 import path from "node:path";
@@ -152,7 +153,7 @@ async function runAutomaticBackup(): Promise<void> {
   }
 }
 
-/** Ejecuta todas las tareas programadas (PM, contratos, repuestos, calibraciones, backup). */
+/** Ejecuta todas las tareas programadas (PM, contratos, repuestos, calibraciones, poda, backup). */
 export function runScheduledTasks(): void {
   try {
     runPmDue();
@@ -161,6 +162,14 @@ export function runScheduledTasks(): void {
     runCalibrationDue();
   } catch (err) {
     console.error("[scheduler]", err);
+  }
+  // Poda de logs (notificaciones leídas / auditoría si hay retención fijada).
+  // Es idempotente y acotada: cada pasada solo borra lo que quedó por debajo
+  // del corte desde la pasada anterior.
+  try {
+    pruneOldLogs();
+  } catch (err) {
+    console.error("[scheduler] Falló la poda de logs:", err);
   }
   void runAutomaticBackup();
 }
