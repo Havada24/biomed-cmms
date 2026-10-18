@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, gte, lte, sql } from "drizzle-orm";
 import { db, now, addDays } from "../db/client.ts";
 import {
   calibrationInstruments,
@@ -35,7 +35,9 @@ function recentNotification(type: string, title: string, withinMs: number, cente
 
 function runPmDue(): void {
   const today = now();
-  const scheds = db.select().from(pmSchedules).all().filter((s) => new Date(s.nextDue).getTime() <= Date.now());
+  // Filtro en SQL (índice de next_due): antes se cargaban todos los planes y
+  // se filtraban en memoria cada 6 horas.
+  const scheds = db.select().from(pmSchedules).where(lte(pmSchedules.nextDue, today)).all();
 
   for (const s of scheds) {
     // Si ya existe una OT preventiva abierta para este plan, no volvemos a crearla
@@ -92,14 +94,14 @@ function runPmDue(): void {
 
 function runContracts(): void {
   const t = Date.now();
+  const today = new Date(t).toISOString();
+  const in60 = new Date(t + 60 * DAY).toISOString();
+  // Rango de vencimiento en SQL (índice de end_date), no la tabla entera.
   const rows = db
     .select()
     .from(contracts)
-    .all()
-    .filter((c) => {
-      const end = c.endDate ? new Date(c.endDate).getTime() : null;
-      return end != null && end >= t && end - t <= 60 * DAY;
-    });
+    .where(and(isNotNull(contracts.endDate), gte(contracts.endDate, today), lte(contracts.endDate, in60)))
+    .all();
 
   for (const c of rows) {
     const title = `Contrato a vencer: ${c.supplier}`;
@@ -111,7 +113,8 @@ function runContracts(): void {
 }
 
 function runPartsLow(): void {
-  const rows = db.select().from(parts).all().filter((p) => p.stock <= p.minStock);
+  // Filtro de stock mínimo en SQL (índice de stock) en lugar de la tabla entera.
+  const rows = db.select().from(parts).where(lte(parts.stock, parts.minStock)).all();
   for (const p of rows) {
     const title = `Repuesto bajo mínimo: ${p.name}`;
     if (!recentNotification("aviso", title, DAY, p.centerId)) {
@@ -121,7 +124,9 @@ function runPartsLow(): void {
 }
 
 function runCalibrationDue(): void {
-  const rows = db.select().from(calibrationInstruments).all().filter((i) => new Date(i.nextDue).getTime() <= Date.now());
+  // Vencimiento en SQL (índice de next_due): los instrumentos vencidos salen
+  // directamente del índice sin recorrer la tabla entera.
+  const rows = db.select().from(calibrationInstruments).where(lte(calibrationInstruments.nextDue, now())).all();
   for (const i of rows) {
     const title = `Calibración vencida: ${i.name}`;
     if (!recentNotification("test", title, DAY, i.centerId)) {
@@ -137,9 +142,9 @@ function runCalibrationDue(): void {
  * app_settings (clave backup_last_automatic).
  */
 async function runAutomaticBackup(): Promise<void> {
-  const last = getSetting("backup_last_automatic");
-  if (last && Date.now() - new Date(last).getTime() < BACKUP_INTERVAL_MS) return;
   try {
+    const last = getSetting("backup_last_automatic");
+    if (last && Date.now() - new Date(last).getTime() < BACKUP_INTERVAL_MS) return;
     const result = await backupDatabase();
     setSetting("backup_last_automatic", new Date().toISOString());
     audit("Sistema", "backup_bd_automatico", "system", null, {
@@ -149,6 +154,8 @@ async function runAutomaticBackup(): Promise<void> {
     });
     console.log(`[scheduler] Copia de seguridad automática creada: ${path.basename(result.path)} (${(result.size / 1024 / 1024).toFixed(2)} MB, integridad ${result.integrity})`);
   } catch (err) {
+    // Una BD sin tablas (arranque sin migrar) o un disco lleno no debe tumbar
+    // el proceso: el backup es best-effort y se reintentará en la próxima pasada.
     console.error("[scheduler] Falló el backup automático de la BD:", err);
   }
 }
@@ -171,7 +178,9 @@ export function runScheduledTasks(): void {
   } catch (err) {
     console.error("[scheduler] Falló la poda de logs:", err);
   }
-  void runAutomaticBackup();
+  // Las tareas se ejecutan en background; cualquier rechazo se captura aquí
+  // para que no se convierta en un unhandled rejection que mate el proceso.
+  void runAutomaticBackup().catch((err) => console.error("[scheduler] Falló el backup automático de la BD:", err));
 }
 
 let started = false;

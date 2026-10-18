@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Bell, BookMarked, Boxes, Building2, CalendarDays, CalendarRange, ClipboardList, FileSignature, Gauge, HeartPulse, History, KeyRound, LayoutDashboard, LogOut, Menu, Moon, Package, ScanLine, Settings as SettingsIcon, ShieldAlert, ShieldCheck, Sun, TestTubes, Users, X } from "lucide-react";
 import type { Center, PublicSettings } from "@biomed/shared";
@@ -45,6 +45,13 @@ export default function Layout() {
   const [passOpen, setPassOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
+  // Cualquier pantalla (p. ej. el Dashboard) puede pedir el escáner QR con un
+  // evento, sin tener que replicar el modal en cada página.
+  useEffect(() => {
+    const open = () => setScanOpen(true);
+    window.addEventListener("biomed:open-qr", open);
+    return () => window.removeEventListener("biomed:open-qr", open);
+  }, []);
   // Al navegar (móvil) el drawer se cierra solo
   const closeOnNav = () => setMobileOpen(false);
   const { data: pub } = useQuery({

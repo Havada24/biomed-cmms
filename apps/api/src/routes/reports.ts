@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { count, eq, sql } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { equipment, parts, partUsages, pmSchedules, workOrders } from "../db/schema.ts";
@@ -27,64 +27,91 @@ export async function reportRoutes(app: FastifyInstance) {
   // Agregados para el panel de informes: series mensuales, por servicio y cumplimiento PM
   app.get("/api/reports", { preHandler: requireRole("admin", "tecnico") }, async (req) => {
     const centerId = req.centerId;
-    const wos = centerId == null ? db.select().from(workOrders).all() : db.select().from(workOrders).where(eq(workOrders.centerId, centerId)).all();
-    const pms = centerId == null ? db.select().from(pmSchedules).all() : db.select().from(pmSchedules).where(eq(pmSchedules.centerId, centerId)).all();
-    const eqs = centerId == null ? db.select().from(equipment).all() : db.select().from(equipment).where(eq(equipment.centerId, centerId)).all();
-    const eqDept = new Map(eqs.map((e) => [e.id, e.department]));
+    const scope = centerId == null ? undefined : eq(workOrders.centerId, centerId);
+    const scopePm = centerId == null ? undefined : eq(pmSchedules.centerId, centerId);
 
-    // ── Serie mensual (últimos 6 meses) ──
-    const nowDate = new Date();
+    // Todo se agrega en SQL (GROUP BY + SUM/COUNT): antes se cargaban las
+    // tablas de OTs, planes y equipos enteras a JS y se recorrían en bucle en
+    // CADA llamada (el dashboard las repite cada minuto).
+
+    // ── Serie mensual (últimos 6 meses, agrupada por mes de cierre) ──
+    const monthKeyExpr = sql<string>`strftime('%Y-%m', coalesce(${workOrders.closedAt}, CASE WHEN ${workOrders.status} = 'completada' THEN ${workOrders.createdAt} END))`;
+    const monthRows = db
+      .select({
+        key: monthKeyExpr,
+        completadas: sql<number>`sum(CASE WHEN ${workOrders.status} = 'completada' THEN 1 ELSE 0 END)`,
+        coste: sql<number>`coalesce(sum(coalesce(${workOrders.cost}, 0)), 0)`,
+        horas: sql<number>`coalesce(sum(coalesce(${workOrders.hours}, 0)), 0)`,
+      })
+      .from(workOrders)
+      .where(and(scope, sql`${monthKeyExpr} IS NOT NULL`))
+      .groupBy(monthKeyExpr)
+      .all();
+
     const byMonth: Record<string, { key: string; label: string; completadas: number; coste: number; horas: number }> = {};
+    const nowDate = new Date();
     for (let i = 5; i >= 0; i--) {
       const d = new Date(nowDate.getFullYear(), nowDate.getMonth() - i, 1);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       byMonth[key] = { key, label: `${MONTH_NAMES[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`, completadas: 0, coste: 0, horas: 0 };
     }
-    for (const wo of wos) {
-      const closed = wo.closedAt ?? (wo.status === "completada" ? wo.createdAt : null);
-      if (!closed) continue;
-      const d = new Date(closed);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      if (byMonth[key]) {
-        byMonth[key].completadas += wo.status === "completada" ? 1 : 0;
-        byMonth[key].coste += wo.cost ?? 0;
-        byMonth[key].horas += wo.hours ?? 0;
-      }
+    for (const r of monthRows) {
+      const target = byMonth[r.key];
+      if (!target) continue; // meses anteriores al rango de la gráfica
+      target.completadas += r.completadas;
+      target.coste += r.coste;
+      target.horas += r.horas;
     }
 
-    // ── Por servicio ──
-    const byService: Record<string, { service: string; ots: number; coste: number; averias: number }> = {};
-    for (const wo of wos) {
-      const svc = eqDept.get(wo.equipmentId) ?? "Desconocido";
-      byService[svc] ??= { service: svc, ots: 0, coste: 0, averias: 0 };
-      byService[svc].ots++;
-      byService[svc].coste += wo.cost ?? 0;
-      if (wo.type === "correctiva") byService[svc].averias++;
-    }
+    // ── Por servicio (LEFT JOIN al equipo: OTs sin equipo → "Desconocido") ──
+    const byService = db
+      .select({
+        service: sql<string>`coalesce(${equipment.department}, 'Desconocido')`,
+        ots: count(),
+        coste: sql<number>`coalesce(sum(coalesce(${workOrders.cost}, 0)), 0)`,
+        averias: sql<number>`sum(CASE WHEN ${workOrders.type} = 'correctiva' THEN 1 ELSE 0 END)`,
+      })
+      .from(workOrders)
+      .leftJoin(equipment, eq(workOrders.equipmentId, equipment.id))
+      .where(scope)
+      .groupBy(sql`coalesce(${equipment.department}, 'Desconocido')`)
+      // Orden estable y determinista: más OTs primero y, a igual nº, alfabético
+      .orderBy(sql`count(*) DESC`, sql`coalesce(${equipment.department}, 'Desconocido') ASC`)
+      .all();
 
     // ── Cumplimiento del plan PM ──
-    const today = Date.now();
-    const pmState = { alDia: 0, proximo: 0, vencido: 0 };
-    for (const p of pms) {
-      const t = new Date(p.nextDue).getTime();
-      if (t < today) pmState.vencido++;
-      else if (t - today < 7 * 24 * 3600 * 1000) pmState.proximo++;
-      else pmState.alDia++;
-    }
-    const total = Math.max(1, pms.length);
-    const pct = Math.round(((pmState.alDia + pmState.proximo) / total) * 100);
-
-    return {
-      byMonth: Object.values(byMonth),
-      byService: Object.values(byService).sort((a, b) => b.ots - a.ots),
-      cumplimientoPm: { ...pmState, pct },
-      totals: {
-        ots: wos.length,
-        completadas: wos.filter((w) => w.status === "completada").length,
-        coste: wos.reduce((acc, w) => acc + (w.cost ?? 0), 0),
-        horas: wos.reduce((acc, w) => acc + (w.hours ?? 0), 0),
-      },
+    const today = new Date().toISOString();
+    const in7 = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+    const pmAgg = db
+      .select({
+        total: count(),
+        vencido: sql<number>`sum(CASE WHEN ${pmSchedules.nextDue} < ${today} THEN 1 ELSE 0 END)`,
+        proximo: sql<number>`sum(CASE WHEN ${pmSchedules.nextDue} >= ${today} AND ${pmSchedules.nextDue} < ${in7} THEN 1 ELSE 0 END)`,
+      })
+      .from(pmSchedules)
+      .where(scopePm)
+      .get();
+    const pmState = {
+      alDia: (pmAgg?.total ?? 0) - (pmAgg?.vencido ?? 0) - (pmAgg?.proximo ?? 0),
+      proximo: pmAgg?.proximo ?? 0,
+      vencido: pmAgg?.vencido ?? 0,
     };
+    const pct = Math.round(((pmState.alDia + pmState.proximo) / Math.max(1, pmAgg?.total ?? 0)) * 100);
+
+    // ── Totales ──
+    const totals =
+      db
+        .select({
+          ots: count(),
+          completadas: sql<number>`sum(CASE WHEN ${workOrders.status} = 'completada' THEN 1 ELSE 0 END)`,
+          coste: sql<number>`coalesce(sum(coalesce(${workOrders.cost}, 0)), 0)`,
+          horas: sql<number>`coalesce(sum(coalesce(${workOrders.hours}, 0)), 0)`,
+        })
+        .from(workOrders)
+        .where(scope)
+        .get() ?? { ots: 0, completadas: 0, coste: 0, horas: 0 };
+
+    return { byMonth: Object.values(byMonth), byService, cumplimientoPm: { ...pmState, pct }, totals };
   });
 
   // Informe TCO: coste real por equipo (OTs + repuestos consumidos + horas).

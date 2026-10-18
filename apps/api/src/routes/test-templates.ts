@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { testTemplates } from "../db/schema.ts";
@@ -9,7 +9,13 @@ import { audit } from "../lib/audit.ts";
 
 export async function testTemplateRoutes(app: FastifyInstance) {
   app.get("/api/test-templates", { preHandler: requireRole("admin", "tecnico") }, async () => {
-    return db.select().from(testTemplates).all().sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    // Orden en SQL (COLLATE NOCASE ≈ orden sin distinción de mayúsculas en ES)
+    return db
+      .select()
+      .from(testTemplates)
+      .orderBy(asc(testTemplates.category), asc(testTemplates.name))
+      .limit(500)
+      .all();
   });
 
   app.post("/api/test-templates", { preHandler: requireRole("admin", "tecnico") }, async (req, reply) => {

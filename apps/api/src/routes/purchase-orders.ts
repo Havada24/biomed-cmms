@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { parts, purchaseOrders, suppliers } from "../db/schema.ts";
@@ -16,20 +16,23 @@ import { triggerWebhooks } from "../lib/webhooks.ts";
  * `po.received` para sistemas externos.
  */
 
-/** Siguiente número de OC para un centro: max + 1 (evita colisiones con backfills). */
+/** Siguiente número de OC para un centro: max + 1 (evita colisiones con backfills).
+ *  Se resuelve en SQL con ORDER BY + LIMIT 1 usando el índice de (center_id, po_number)
+ *  en lugar de cargar todas las OC del centro en memoria. */
 function nextPoNumber(centerId: number): string {
   const year = new Date().getFullYear();
   const prefix = `OC-${year}-`;
-  const rows = db
+  const top = db
     .select({ poNumber: purchaseOrders.poNumber })
     .from(purchaseOrders)
-    .where(eq(purchaseOrders.centerId, centerId))
-    .all();
+    .where(and(eq(purchaseOrders.centerId, centerId), like(purchaseOrders.poNumber, `${prefix}%`)))
+    .orderBy(desc(purchaseOrders.poNumber))
+    .limit(1)
+    .get();
   let max = 0;
-  for (const r of rows) {
-    if (!r.poNumber.startsWith(prefix)) continue;
-    const n = Number(r.poNumber.slice(prefix.length));
-    if (Number.isFinite(n) && n > max) max = n;
+  if (top) {
+    const n = Number(top.poNumber.slice(prefix.length));
+    if (Number.isFinite(n)) max = n;
   }
   return `${prefix}${String(max + 1).padStart(3, "0")}`;
 }
@@ -157,13 +160,18 @@ export async function purchaseOrderRoutes(app: FastifyInstance) {
     const finished = newReceived >= po.qty;
     const receivedAt = finished ? now() : po.receivedAt ?? null;
 
-    db.update(purchaseOrders)
-      .set({ receivedQty: newReceived, state: finished ? "recibido" : "recibido_parcial", receivedAt })
-      .where(eq(purchaseOrders.id, id))
-      .run();
-    const cur = db.select({ stock: parts.stock }).from(parts).where(eq(parts.id, po.partId)).get()?.stock ?? 0;
-    const stockFinal = cur + qty;
-    db.update(parts).set({ stock: stockFinal }).where(eq(parts.id, po.partId)).run();
+    // Recepción atómica: el pedido y el stock del repuesto se actualizan juntos
+    // (si una de las dos escrituras falla, no puede quedarse el stock desfasado).
+    const stockFinal = db.transaction((tx) => {
+      tx.update(purchaseOrders)
+        .set({ receivedQty: newReceived, state: finished ? "recibido" : "recibido_parcial", receivedAt })
+        .where(eq(purchaseOrders.id, id))
+        .run();
+      const cur = tx.select({ stock: parts.stock }).from(parts).where(eq(parts.id, po.partId)).get()?.stock ?? 0;
+      const next = cur + qty;
+      tx.update(parts).set({ stock: next }).where(eq(parts.id, po.partId)).run();
+      return next;
+    });
 
     audit(req.authUser!.name, "pedido_recibido", "part", po.partId, {
       orderId: id,

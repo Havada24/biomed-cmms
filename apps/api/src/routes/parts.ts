@@ -98,37 +98,57 @@ export async function partRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: `Stock insuficiente: hay ${part.stock} ${part.unit} disponible(s)` });
     }
 
-    const row = db
-      .insert(partUsages)
-      .values({
-        partId: id,
-        workOrderId: body.data.workOrderId ?? null,
-        equipmentId: body.data.equipmentId ?? null,
-        qty: body.data.qty,
-        operator: req.authUser!.name,
-        note: body.data.note ?? null,
-        usedAt: now(),
-      })
-      .returning()
-      .get();
-
-    db.update(parts).set({ stock: part.stock - body.data.qty }).where(eq(parts.id, id)).run();
-    audit(req.authUser!.name, "repuesto_consumido", "part", id, { qty: body.data.qty, workOrderId: body.data.workOrderId, remaining: part.stock - body.data.qty });
+    // Consumo atómico: la entrada de uso y la salida de stock se confirman
+    // juntas, y la comprobación de disponibilidad se revalida dentro de la
+    // transacción para no dejar stock negativo en caso de escrituras concurrentes.
+    let row: typeof partUsages.$inferSelect;
+    let remaining: number;
+    try {
+      const out = db.transaction((tx) => {
+        const cur = tx.select({ stock: parts.stock }).from(parts).where(eq(parts.id, id)).get();
+        if (!cur || body.data.qty > cur.stock) throw new Error(`STOCK_INSUFICIENTE:${cur?.stock ?? 0}`);
+        const usage = tx
+          .insert(partUsages)
+          .values({
+            partId: id,
+            workOrderId: body.data.workOrderId ?? null,
+            equipmentId: body.data.equipmentId ?? null,
+            qty: body.data.qty,
+            operator: req.authUser!.name,
+            note: body.data.note ?? null,
+            usedAt: now(),
+          })
+          .returning()
+          .get();
+        const next = cur.stock - body.data.qty;
+        tx.update(parts).set({ stock: next }).where(eq(parts.id, id)).run();
+        return { usage, next };
+      });
+      row = out.usage;
+      remaining = out.next;
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith("STOCK_INSUFICIENTE:")) {
+        const available = Number(err.message.split(":")[1] ?? 0);
+        return reply.code(409).send({ error: `Stock insuficiente: hay ${available} ${part.unit} disponible(s)` });
+      }
+      throw err;
+    }
+    audit(req.authUser!.name, "repuesto_consumido", "part", id, { qty: body.data.qty, workOrderId: body.data.workOrderId, remaining });
 
     // Alerta in-app inmediata si el stock queda bajo el mínimo
-    if (part.stock - body.data.qty < part.minStock) {
-      notifyInApp("repuesto_bajo_minimo", `Repuesto bajo mínimo: ${part.name}`, `Stock: ${part.stock - body.data.qty} ${part.unit} · mínimo ${part.minStock} ${part.unit}`, ["tecnico", "admin"], part.centerId);
+    if (remaining < part.minStock) {
+      notifyInApp("repuesto_bajo_minimo", `Repuesto bajo mínimo: ${part.name}`, `Stock: ${remaining} ${part.unit} · mínimo ${part.minStock} ${part.unit}`, ["tecnico", "admin"], part.centerId);
       void triggerWebhooks("parts.low_stock", {
         partId: id,
         name: part.name,
-        stock: part.stock - body.data.qty,
+        stock: remaining,
         unit: part.unit,
         minStock: part.minStock,
         workOrderId: body.data.workOrderId ?? null,
       }, part.centerId);
     }
 
-    return reply.code(201).send({ usage: row, remaining: part.stock - body.data.qty, partName: part.name });
+    return reply.code(201).send({ usage: row, remaining, partName: part.name });
   });
 
   // Entrada de stock (reposición)

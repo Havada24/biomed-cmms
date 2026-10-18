@@ -140,6 +140,31 @@ tablas enteras en memoria**; cada filtro nuevo necesita su índice.
     ruta (`prom-client`) y alertas sobre p95 y errores 5xx; usar `/api/health`
     como sonda del balanceador.
 
+## Tanda 9 — endurecimiento aplicado
+
+Cambios incorporados después del informe (commit de la ronda), verificados con
+`typecheck`, **89/89 tests**, build de la SPA y una pasada en vivo sobre
+`localhost:4010` + arranque en modo `production`:
+
+| Área | Cambio |
+| ---- | ------ |
+| Seguridad | **CSP estricta** en producción (`default-src 'self'`, sin objetos ni frames, `style-src 'unsafe-inline'` porque React/Tailwind generan estilos inline). Verificada en cabeceras con `NODE_ENV=production`. |
+| Seguridad | **Login con doble límite**: 10/min por IP (Fastify) + 20/min por cuenta y 10/min por cuenta+IP en memoria (ataques distribuidos o dirigidos a un usuario). Un acceso correcto reinicia el contador. |
+| Fiabilidad | **`/api/health` real**: `SELECT 1` a la BD, espacio y nº de ficheros de `/uploads` (caché 60 s), uptime y versión; devuelve `503` si la BD no responde. |
+| Fiabilidad | **Apagado ordenado**: `SIGTERM`/`SIGINT` cierra Fastify, cierra SQLite (WAL) y sale con 0; timeout de seguridad a los 10 s. Probado en contenedor. |
+| Fiabilidad | **Scheduler a prueba de fallos**: la comprobación de la última copia estaba fuera del `try` y una BD sin migrar mataba el proceso (rechazo no capturado). Ahora todas las tareas son *best-effort*. |
+| Consistencia | **Transacciones atómicas** en cierre de OT (checklist + estado), recepción de OC (pedido + stock) y consumo de repuestos (uso + stock, con revalidación de disponibilidad dentro de la transacción). |
+| Rendimiento | **ETag débil + `Cache-Control: no-cache`** en GET de la API: revalidación con `304` sin cuerpo (medido: `200 → 304`). |
+| Rendimiento | `share` (resumen con `GROUP BY`, equipo con `LIKE`+`LIMIT`, libro de certificados con JOINs y centro en SQL), contratos (paginación/filtro de estado en SQL), avisos (paginación + filtro de estado en SQL), historial y expediente de equipo (orden + tope en SQL y `SUM`/`MAX`/`MIN` agregados), departamentos con `DISTINCT`, plantillas y webhooks ordenados/limitados, y numeración de OC con `ORDER BY … LIMIT 1`. |
+| Rendimiento | `/api/reports` (serie mensual, por servicio, cumplimiento PM y totales) y los informes RD 1616/2009 y de fiabilidad reescritos con `GROUP BY`, `LEFT JOIN` y `COUNT` en SQL: eran de los endpoints más pesados porque cargaban OTs, equipos, planes y tests enteros en memoria. Verificado contra la implementación JS anterior: mismos valores. |
+| Rendimiento | Scheduler con filtros en SQL (PM, contratos, repuestos y calibraciones) en lugar de tablas enteras cada 6 h. |
+| Base de datos | **Migración 0010** (11 índices): `share_links`, `equipment(center_id, department, name)`, `contracts(center_id, end_date)`, `attachments`, `test_results`, `calibration_events`, `pm_schedules.next_due`, `calibration_instruments.next_due`, `parts.stock`, `work_orders.pm_schedule_id`. |
+| UX | Skeleton de carga en el panel, botón «Escanear QR» conectado (evento `biomed:open-qr` escuchado por el Layout) y tipado del informe de costes en el dashboard. |
+
+Siguen siendo **recomendaciones de despliegue** (no de código): proxy inverso con
+TLS, cluster por núcleo (`pm2 -i 4`), `prom-client` para métricas de latencia y
+poda de `audit_log` según la política de retención del centro.
+
 ## Cómo repetir la prueba
 
 ```bash

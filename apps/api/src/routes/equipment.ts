@@ -86,10 +86,14 @@ export async function equipmentRoutes(app: FastifyInstance) {
 
   // Departamentos disponibles (para filtros)
   app.get("/api/equipment/departments", { preHandler: requireAuth }, async (req) => {
-    const rows = req.centerId == null
-      ? db.select({ department: equipment.department }).from(equipment).all()
-      : db.select({ department: equipment.department }).from(equipment).where(eq(equipment.centerId, req.centerId)).all();
-    return [...new Set(rows.map((r) => r.department))].sort();
+    // DISTINCT en SQL (índice de department): antes se traía la columna entera
+    // y se deduplicaba en memoria.
+    const rows = db
+      .selectDistinct({ department: equipment.department })
+      .from(equipment)
+      .where(req.centerId == null ? undefined : eq(equipment.centerId, req.centerId))
+      .all();
+    return rows.map((r) => r.department).sort();
   });
 
   app.get("/api/equipment/:id", { preHandler: requireAuth }, async (req, reply) => {
@@ -107,15 +111,31 @@ export async function equipmentRoutes(app: FastifyInstance) {
     const eqRow = db.select().from(equipment).where(eq(equipment.id, id)).get();
     if (!eqRow) return reply.code(404).send({ error: "Equipo no encontrado" });
     if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
-    const workOrdersRows = db.select().from(workOrders).where(eq(workOrders.equipmentId, id)).all();
-    const tests = db.select().from(testResults).where(eq(testResults.equipmentId, id)).all();
-    const requests = db.select().from(serviceRequests).where(eq(serviceRequests.equipmentId, id)).all();
-    return {
-      equipment: eqRow,
-      workOrders: workOrdersRows.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-      tests: tests.sort((a, b) => b.testedAt.localeCompare(a.testedAt)),
-      requests: requests.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    };
+    // Orden y tope en SQL (índices por equipo): el historial de un equipo con
+    // años de uso no se carga entero en memoria ni se ordena en JS.
+    const HISTORY_LIMIT = 500;
+    const workOrdersRows = db
+      .select()
+      .from(workOrders)
+      .where(eq(workOrders.equipmentId, id))
+      .orderBy(desc(workOrders.createdAt))
+      .limit(HISTORY_LIMIT)
+      .all();
+    const tests = db
+      .select()
+      .from(testResults)
+      .where(eq(testResults.equipmentId, id))
+      .orderBy(desc(testResults.testedAt))
+      .limit(HISTORY_LIMIT)
+      .all();
+    const requests = db
+      .select()
+      .from(serviceRequests)
+      .where(eq(serviceRequests.equipmentId, id))
+      .orderBy(desc(serviceRequests.createdAt))
+      .limit(HISTORY_LIMIT)
+      .all();
+    return { equipment: eqRow, workOrders: workOrdersRows, tests, requests };
   });
 
   // Expediente completo (informe de auditoría / certificado de vida del equipo)
@@ -125,30 +145,49 @@ export async function equipmentRoutes(app: FastifyInstance) {
     if (!eqRow) return reply.code(404).send({ error: "Equipo no encontrado" });
     if (req.centerId != null && eqRow.centerId !== req.centerId) return reply.code(404).send({ error: "Equipo no encontrado" });
 
-    const wos = db.select().from(workOrders).where(eq(workOrders.equipmentId, id)).all();
-    const tests = db.select().from(testResults).where(eq(testResults.equipmentId, id)).all();
-    const requests = db.select().from(serviceRequests).where(eq(serviceRequests.equipmentId, id)).all();
+    // Totales agregados en SQL (SUM/MAX/MIN): el expediente no necesita
+    // cargar todas las OTs del equipo para sumar coste y horas.
+    const tot = db
+      .select({
+        cost: sql<number>`coalesce(sum(CASE WHEN ${workOrders.closedAt} IS NOT NULL THEN coalesce(${workOrders.cost}, 0) ELSE 0 END), 0)`,
+        hours: sql<number>`coalesce(sum(coalesce(${workOrders.hours}, 0)), 0)`,
+        lastWorkAt: sql<string | null>`max(${workOrders.closedAt})`,
+      })
+      .from(workOrders)
+      .where(eq(workOrders.equipmentId, id))
+      .get();
+    const nextPmDue =
+      db
+        .select({ d: sql<string | null>`min(${pmSchedules.nextDue})` })
+        .from(pmSchedules)
+        .where(sql`${pmSchedules.equipmentId} = ${id} AND ${pmSchedules.nextDue} IS NOT NULL`)
+        .get()?.d ?? null;
+
+    // Listas ordenadas y acotadas en SQL (500 por sección: el expediente se
+    // consulta para lectura/auditoría; los totales no dependen de este tope).
+    const REPORT_LIMIT = 500;
+    const wos = db.select().from(workOrders).where(eq(workOrders.equipmentId, id)).orderBy(desc(workOrders.createdAt)).limit(REPORT_LIMIT).all();
+    const tests = db.select().from(testResults).where(eq(testResults.equipmentId, id)).orderBy(desc(testResults.testedAt)).limit(REPORT_LIMIT).all();
+    const requests = db.select().from(serviceRequests).where(eq(serviceRequests.equipmentId, id)).orderBy(desc(serviceRequests.createdAt)).limit(REPORT_LIMIT).all();
     const pms = db
       .select({ id: pmSchedules.id, equipmentId: pmSchedules.equipmentId, equipmentName: equipment.name, title: pmSchedules.title, intervalDays: pmSchedules.intervalDays, lastRun: pmSchedules.lastRun, nextDue: pmSchedules.nextDue, templateChecks: pmSchedules.templateChecks })
       .from(pmSchedules)
       .innerJoin(equipment, eq(pmSchedules.equipmentId, equipment.id))
       .where(eq(pmSchedules.equipmentId, id))
+      .orderBy(asc(pmSchedules.nextDue))
       .all();
-
-    const completed = wos.filter((w) => w.closedAt);
-    const nextPm = pms.filter((p) => p.nextDue).sort((a, b) => a.nextDue.localeCompare(b.nextDue))[0];
 
     return {
       equipment: eqRow,
       pm: pms,
-      workOrders: wos.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-      tests: tests.sort((a, b) => b.testedAt.localeCompare(a.testedAt)),
-      requests: requests.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      workOrders: wos,
+      tests,
+      requests,
       totals: {
-        cost: completed.reduce((acc, w) => acc + (w.cost ?? 0), 0),
-        hours: wos.reduce((acc, w) => acc + (w.hours ?? 0), 0),
-        lastWorkAt: completed.map((w) => w.closedAt).sort().reverse()[0] ?? null,
-        nextPmDue: nextPm?.nextDue ?? null,
+        cost: tot?.cost ?? 0,
+        hours: tot?.hours ?? 0,
+        lastWorkAt: tot?.lastWorkAt ?? null,
+        nextPmDue,
       },
     };
   });

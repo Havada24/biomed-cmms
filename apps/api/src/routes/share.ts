@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { calibrationEvents, calibrationInstruments, certificates, equipment, shareLinks, testResults } from "../db/schema.ts";
@@ -47,10 +47,13 @@ function certInCenter(certId: number, centerId: number): boolean {
  */
 export async function shareRoutes(app: FastifyInstance) {
   // ── Administración de enlaces (admin) ──────────────────────────
+  // Acotado en SQL: la lista nunca materializa más de 200 enlaces.
   app.get("/api/share-links", { preHandler: requireRole("admin") }, async (req) => {
-    const rows = req.centerId == null
-      ? db.select().from(shareLinks).orderBy(desc(shareLinks.createdAt)).all()
-      : db.select().from(shareLinks).where(eq(shareLinks.centerId, req.centerId)).orderBy(desc(shareLinks.createdAt)).all();
+    const base = db.select().from(shareLinks);
+    const rows =
+      req.centerId == null
+        ? base.orderBy(desc(shareLinks.createdAt)).limit(200).all()
+        : base.where(eq(shareLinks.centerId, req.centerId)).orderBy(desc(shareLinks.createdAt)).limit(200).all();
     return rows.map((r) => ({ ...r, expirado: new Date(r.expiresAt).getTime() <= Date.now() }));
   });
 
@@ -88,15 +91,31 @@ export async function shareRoutes(app: FastifyInstance) {
     const link = tokenRow(p.token);
     if (!link) return reply.code(401).send({ error: "Enlace de auditoría no válido o caducado" });
 
-    const eqs = db.select().from(equipment).where(eq(equipment.centerId, link.centerId)).all().filter((e) => e.status !== "baja");
+    // Resumen agregado en SQL (GROUP BY) en lugar de cargar todo el parque en memoria.
+    const byStatus = db
+      .select({ status: equipment.status, n: sql<number>`count(*)` })
+      .from(equipment)
+      .where(and(eq(equipment.centerId, link.centerId), ne(equipment.status, "baja")))
+      .groupBy(equipment.status)
+      .all();
+    const byDept = db
+      .select({ department: equipment.department, n: sql<number>`count(*)` })
+      .from(equipment)
+      .where(and(eq(equipment.centerId, link.centerId), ne(equipment.status, "baja")))
+      .groupBy(equipment.department)
+      .all();
+
+    const total = byStatus.reduce((a, r) => a + r.n, 0);
+    const countOf = (s: string) => byStatus.find((r) => r.status === s)?.n ?? 0;
     const porServicio: Record<string, number> = {};
-    for (const e of eqs) porServicio[e.department] = (porServicio[e.department] ?? 0) + 1;
+    for (const r of byDept) porServicio[r.department] = r.n;
+
     return {
       equipment: {
-        total: eqs.length,
-        operativo: eqs.filter((e) => e.status === "operativo").length,
-        averiado: eqs.filter((e) => e.status === "averiado").length,
-        enMantenimiento: eqs.filter((e) => e.status === "en_mantenimiento").length,
+        total,
+        operativo: countOf("operativo"),
+        averiado: countOf("averiado"),
+        enMantenimiento: countOf("en_mantenimiento"),
         porServicio,
       },
       actualizado: new Date().toISOString(),
@@ -111,15 +130,25 @@ export async function shareRoutes(app: FastifyInstance) {
       .object({ q: z.string().optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) })
       .parse(req.query);
 
-    let rows = db.select().from(equipment).where(and(eq(equipment.centerId, link.centerId), ne(equipment.status, "baja"))).all();
+    // Búsqueda + paginación en SQL (LIKE escapado + LIMIT/OFFSET + count(*)).
+    const conds = [eq(equipment.centerId, link.centerId), ne(equipment.status, "baja")];
     if (q.q) {
-      const needle = q.q.toLowerCase();
-      rows = rows.filter(
-        (e) => (e.name ?? "").toLowerCase().includes(needle) || (e.inventoryNo ?? "").toLowerCase().includes(needle) || e.department.toLowerCase().includes(needle)
+      const p = `%${q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+      conds.push(
+        sql`(lower(${equipment.name}) LIKE ${p} ESCAPE '\\' OR lower(${equipment.inventoryNo}) LIKE ${p} ESCAPE '\\' OR lower(${equipment.department}) LIKE ${p} ESCAPE '\\')`
       );
     }
-    const total = rows.length;
-    const items = rows.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
+    const scope = and(...conds);
+    const total =
+      db.select({ n: sql<number>`count(*)` }).from(equipment).where(scope).get()?.n ?? 0;
+    const items = db
+      .select()
+      .from(equipment)
+      .where(scope)
+      .orderBy(equipment.department, equipment.name)
+      .limit(q.pageSize)
+      .offset((q.page - 1) * q.pageSize)
+      .all();
     return { items, total, page: q.page, pageSize: q.pageSize };
   });
 
@@ -136,22 +165,51 @@ export async function shareRoutes(app: FastifyInstance) {
     if (!link) return reply.code(401).send({ error: "Enlace de auditoría no válido o caducado" });
     const q = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).parse(req.query);
 
-    const rows = db.select().from(certificates).orderBy(desc(certificates.createdAt)).all().filter((c) => certInCenter(c.id, link.centerId));
-    const withEntity = rows.map((c) => {
-      const t = db.select().from(testResults).where(eq(testResults.id, c.refId)).get();
-      const eqRow = t ? db.select().from(equipment).where(eq(equipment.id, t.equipmentId)).get() : undefined;
-      return {
-        id: c.id,
-        type: c.type,
-        refNo: c.refNo,
-        signer: c.signer,
-        createdAt: c.createdAt,
-        storedName: c.storedName,
-        entityName: eqRow ? `${eqRow.name} (${eqRow.inventoryNo ?? eqRow.serial})` : null,
-      };
-    });
-    const total = withEntity.length;
-    const items = withEntity.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
+    // Libro de certificados con JOINs + centro + paginación en SQL (antes:
+    // cargaba todos los certificados y hacía N+1 consultas por fila para
+    // comprobar el centro y el nombre de la entidad).
+    const entityNameExpr = sql<string>`CASE
+      WHEN ${certificates.type} = 'verificacion'
+        THEN CASE WHEN ${equipment.name} IS NULL THEN 'Equipo #' || ${certificates.refId}
+                  ELSE ${equipment.name} || ' (' || coalesce(${equipment.inventoryNo}, ${equipment.serial}) || ')' END
+      ELSE NULL
+    END`;
+
+    const conds = [sql`coalesce(${equipment.centerId}, ${calibrationInstruments.centerId}) = ${link.centerId}`];
+
+    const total =
+      db
+        .select({ n: sql<number>`count(*)` })
+        .from(certificates)
+        .leftJoin(testResults, and(eq(certificates.type, "verificacion"), eq(certificates.refId, testResults.id)))
+        .leftJoin(equipment, eq(testResults.equipmentId, equipment.id))
+        .leftJoin(calibrationEvents, and(eq(certificates.type, "calibracion"), eq(certificates.refId, calibrationEvents.id)))
+        .leftJoin(calibrationInstruments, eq(calibrationEvents.instrumentId, calibrationInstruments.id))
+        .where(and(...conds))
+        .get()?.n ?? 0;
+
+    const rows = db
+      .select({ row: certificates, entityName: entityNameExpr })
+      .from(certificates)
+      .leftJoin(testResults, and(eq(certificates.type, "verificacion"), eq(certificates.refId, testResults.id)))
+      .leftJoin(equipment, eq(testResults.equipmentId, equipment.id))
+      .leftJoin(calibrationEvents, and(eq(certificates.type, "calibracion"), eq(certificates.refId, calibrationEvents.id)))
+      .leftJoin(calibrationInstruments, eq(calibrationEvents.instrumentId, calibrationInstruments.id))
+      .where(and(...conds))
+      .orderBy(desc(certificates.createdAt))
+      .limit(q.pageSize)
+      .offset((q.page - 1) * q.pageSize)
+      .all();
+
+    const items = rows.map((r) => ({
+      id: r.row.id,
+      type: r.row.type,
+      refNo: r.row.refNo,
+      signer: r.row.signer,
+      createdAt: r.row.createdAt,
+      storedName: r.row.storedName,
+      entityName: r.entityName,
+    }));
     return { items, total, page: q.page, pageSize: q.pageSize };
   });
 

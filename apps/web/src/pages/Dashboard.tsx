@@ -16,7 +16,7 @@ import {
   TrendingUp,
   Wrench,
 } from "lucide-react";
-import type { Alerts, Dashboard } from "@biomed/shared";
+import type { Alerts, Dashboard, Reports } from "@biomed/shared";
 import { apiGet } from "../api";
 import { Card, PageHeader, fmtMoney, fmtDate } from "../components/ui";
 
@@ -147,10 +147,26 @@ function AlertList({ title, items, to, tone }: { title: string; items: Array<{ i
 export default function Dashboard() {
   const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: () => apiGet<Dashboard>("/api/dashboard") });
   const { data: alerts } = useQuery({ queryKey: ["alerts"], queryFn: () => apiGet<Alerts>("/api/alerts") });
-  const { data: reports } = useQuery({ queryKey: ["reports-lite"], queryFn: () => apiGet<any>("/api/reports"), staleTime: 60_000 });
+  const { data: reports } = useQuery({ queryKey: ["reports-lite"], queryFn: () => apiGet<Reports>("/api/reports"), staleTime: 60_000 });
 
   if (isLoading || !data) {
-    return <div className="text-sm text-slate-400 dark:text-slate-500">Cargando indicadores…</div>;
+    // Skeleton con la misma retícula que el panel cargado: la percepción de
+    // velocidad mejora frente a un texto en vacío (estilo A: glass + shimmer).
+    return (
+      <div className="space-y-6" aria-busy="true" aria-live="polite">
+        <div className="h-28 animate-pulse rounded-2xl border border-slate-200/70 bg-white/70 dark:border-slate-700/60 dark:bg-slate-900/70" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-2xl border border-slate-200/70 bg-white/70 dark:border-slate-700/60 dark:bg-slate-900/70" style={{ animationDelay: `${i * 80}ms` }} />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="h-56 animate-pulse rounded-2xl border border-slate-200/70 bg-white/70 lg:col-span-2 dark:border-slate-700/60 dark:bg-slate-900/70" />
+          <div className="h-56 animate-pulse rounded-2xl border border-slate-200/70 bg-white/70 dark:border-slate-700/60 dark:bg-slate-900/70" />
+        </div>
+        <p className="text-sm text-slate-400 dark:text-slate-500">Cargando indicadores…</p>
+      </div>
+    );
   }
 
   const d = data;
@@ -179,7 +195,11 @@ export default function Dashboard() {
             <Link to="/pm" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-1.5 text-sm text-slate-700 shadow-sm backdrop-blur transition hover:bg-white dark:border-slate-700/70 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800">
               <CalendarDays size={16} /> PM
             </Link>
-            <button className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-1.5 text-sm text-slate-700 shadow-sm backdrop-blur transition hover:bg-white dark:border-slate-700/70 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800" type="button">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("biomed:open-qr"))}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 py-1.5 text-sm text-slate-700 shadow-sm backdrop-blur transition hover:bg-white dark:border-slate-700/70 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
               <ScanLine size={16} /> Escanear QR
             </button>
           </div>

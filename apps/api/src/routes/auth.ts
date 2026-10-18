@@ -9,6 +9,35 @@ import { now } from "../db/client.ts";
 import { requireAuth, requireRole, requireCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
 
+/**
+ * Anti fuerza bruta en dos capas:
+ *  1) rate-limit de Fastify: 10 intentos/min por IP (config de la ruta);
+ *  2) este contador en memoria por email y por email+IP, que frena ataques
+ *     distribuidos (muchas IPs) o dirigidos a una misma cuenta aunque el
+ *     atacante cambie de IP. Las claves caducan a los 60 s y se podan.
+ */
+const WINDOW_MS = 60_000;
+const MAX_PER_EMAIL = 20; // intentos/min por cuenta (aunque cambien de IP)
+const PAIR_MAX = 10; // intentos/min por cuenta+IP (misma barrera que el rate-limit de la ruta)
+const attempts = new Map<string, { n: number; resetAt: number }>();
+
+function hit(key: string, max: number): boolean {
+  const nowMs = Date.now();
+  if (attempts.size > 5_000) {
+    for (const [k, v] of attempts) if (v.resetAt <= nowMs) attempts.delete(k);
+  }
+  const cur = attempts.get(key);
+  if (!cur || cur.resetAt <= nowMs) {
+    attempts.set(key, { n: 1, resetAt: nowMs + WINDOW_MS });
+    return true;
+  }
+  cur.n += 1;
+  return cur.n <= max;
+}
+function clearKey(key: string) {
+  attempts.delete(key);
+}
+
 export async function authRoutes(app: FastifyInstance) {
   // Anti fuerza bruta: 10 intentos por minuto por IP
   app.post(
@@ -19,11 +48,21 @@ export async function authRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Email o contraseña no válidos" });
 
     const { email, password } = body.data;
+    const emailKey = `login:email:${email.toLowerCase()}`;
+    const pairKey = `login:pair:${req.ip}|${email.toLowerCase()}`;
+    if (!hit(emailKey, MAX_PER_EMAIL) || !hit(pairKey, PAIR_MAX)) {
+      return reply.code(429).send({ error: "Demasiados intentos de acceso. Espera un minuto." });
+    }
+
     const user = db.select().from(users).where(eq(users.email, email.toLowerCase())).get();
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       return reply.code(401).send({ error: "Credenciales incorrectas" });
     }
     if (!user.active) return reply.code(403).send({ error: "Usuario desactivado" });
+
+    // Acceso correcto: se reinicia el contador de esta cuenta/par
+    clearKey(emailKey);
+    clearKey(pairKey);
 
     const token = app.jwt.sign(
       { sub: String(user.id), name: user.name, email: user.email, role: user.role, tv: user.tokenVersion },

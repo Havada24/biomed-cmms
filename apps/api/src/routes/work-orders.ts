@@ -197,6 +197,7 @@ export async function workOrderRoutes(app: FastifyInstance) {
     }
 
     // Guardar checklist individualmente, pero solo pasos que pertenezcan a ESTA OT
+    // (solo validación aquí; las escrituras se agrupan en una transacción más abajo)
     if (body.data.checks) {
       const mine = new Set(
         db.select({ id: woChecklistItems.id }).from(woChecklistItems).where(eq(woChecklistItems.workOrderId, id)).all().map((c) => c.id)
@@ -205,12 +206,6 @@ export async function workOrderRoutes(app: FastifyInstance) {
         if (!mine.has(c.id)) {
           return reply.code(400).send({ error: "Checklist inválido: algún paso no pertenece a esta OT" });
         }
-      }
-      for (const c of body.data.checks) {
-        db.update(woChecklistItems)
-          .set({ done: c.done, note: c.note ?? null })
-          .where(eq(woChecklistItems.id, c.id))
-          .run();
       }
     }
 
@@ -243,22 +238,34 @@ export async function workOrderRoutes(app: FastifyInstance) {
     // Hash SHA-256 del contenido firmado: la firma queda vinculada de forma verificable
     const signedHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 
-    const row = db
-      .update(workOrders)
-      .set({
-        resolution: body.data.resolution,
-        hours: body.data.hours ?? null,
-        cost: body.data.cost ?? null,
-        status: "completada",
-        closedAt,
-        signedBy: body.data.signedBy,
-        signedAt: closedAt,
-        signatureUrl: body.data.signatureUrl,
-        signedHash,
-      })
-      .where(eq(workOrders.id, id))
-      .returning()
-      .get();
+    // Cierre atómico: checklist + estado de la OT se confirman juntos (si algo
+    // falla a mitad, la OT no queda "completada" con el checklist sin guardar).
+    const row = db.transaction((tx) => {
+      if (body.data.checks) {
+        for (const c of body.data.checks) {
+          tx.update(woChecklistItems)
+            .set({ done: c.done, note: c.note ?? null })
+            .where(eq(woChecklistItems.id, c.id))
+            .run();
+        }
+      }
+      return tx
+        .update(workOrders)
+        .set({
+          resolution: body.data.resolution,
+          hours: body.data.hours ?? null,
+          cost: body.data.cost ?? null,
+          status: "completada",
+          closedAt,
+          signedBy: body.data.signedBy,
+          signedAt: closedAt,
+          signatureUrl: body.data.signatureUrl,
+          signedHash,
+        })
+        .where(eq(workOrders.id, id))
+        .returning()
+        .get();
+    });
 
     audit(req.authUser!.name, "ot_completada_firmada", "work_order", id, {
       signedBy: body.data.signedBy,

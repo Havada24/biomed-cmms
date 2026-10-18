@@ -19,6 +19,7 @@ export async function integrationRoutes(app: FastifyInstance) {
       .from(apiKeys)
       .where(scopeByCenter(apiKeys.centerId, req))
       .orderBy(desc(apiKeys.id))
+      .limit(200)
       .all();
   });
 
@@ -56,7 +57,7 @@ export async function integrationRoutes(app: FastifyInstance) {
 
   // ── Webhooks ─────────────────────────────────────────────────────────────
   app.get("/api/admin/webhooks", { preHandler: admin }, async (req) => {
-    const rows = db.select().from(webhookSubscriptions).where(scopeByCenter(webhookSubscriptions.centerId, req)).orderBy(desc(webhookSubscriptions.id)).all();
+    const rows = db.select().from(webhookSubscriptions).where(scopeByCenter(webhookSubscriptions.centerId, req)).orderBy(desc(webhookSubscriptions.id)).limit(200).all();
     return rows.map((s) => ({ ...s, events: parseEvents(s.events) }));
   });
 

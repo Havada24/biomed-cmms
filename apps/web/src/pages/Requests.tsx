@@ -5,8 +5,11 @@ import { ArrowRight, Plus, XCircle } from "lucide-react";
 import type { Equipment, ServiceRequest } from "@biomed/shared";
 import { apiGet, apiPost } from "../api";
 import { useAuth } from "../auth";
-import { Badge, Button, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader } from "../components/ui";
+import { Badge, Button, EmptyState, Field, fmtDate, inputCls, Modal, PageHeader, Pagination } from "../components/ui";
 import { useToast } from "../components/Toast";
+
+const PAGE_SIZE = 25;
+type RequestsPage = { items: ServiceRequest[]; total: number; page: number; pageSize: number };
 
 export default function Requests() {
   const { hasRole } = useAuth();
@@ -16,8 +19,16 @@ export default function Requests() {
   const preset = params.get("equipo");
   const [createOpen, setCreateOpen] = useState(false);
   const [defEq, setDefEq] = useState<number | null>(preset ? Number(preset) : null);
+  const [page, setPage] = useState(1);
 
-  const { data: requests } = useQuery({ queryKey: ["requests"], queryFn: () => apiGet<ServiceRequest[]>("/api/requests") });
+  // Paginado en SQL (patrón legacy del proyecto): el servidor devuelve
+  // { items, total, page, pageSize } y la página no carga el histórico entero.
+  const { data } = useQuery({
+    queryKey: ["requests", page],
+    queryFn: () => apiGet<RequestsPage>(`/api/requests?page=${page}&pageSize=${PAGE_SIZE}`),
+    placeholderData: (prev) => prev,
+  });
+  const requests = data?.items ?? [];
   const { data: equipment } = useQuery({ queryKey: ["equipment"], queryFn: () => apiGet<Equipment[]>("/api/equipment") });
 
   const convert = useMutation({
@@ -45,7 +56,7 @@ export default function Requests() {
         actions={<Button onClick={() => { setDefEq(preset ? Number(preset) : null); setCreateOpen(true); }}><Plus size={16} /> Nuevo aviso</Button>}
       />
 
-      {!requests || requests.length === 0 ? (
+      {!data || requests.length === 0 ? (
         <EmptyState message="No hay avisos registrados." action={<Button onClick={() => { setDefEq(preset ? Number(preset) : null); setCreateOpen(true); }}><Plus size={16} /> Nuevo aviso</Button>} />
       ) : (
         <div className="space-y-3">
@@ -77,6 +88,8 @@ export default function Requests() {
           ))}
         </div>
       )}
+
+      <Pagination page={page} total={data?.total ?? 0} pageSize={PAGE_SIZE} onChange={setPage} />
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Nuevo aviso de avería">
         <CreateForm equipment={equipment ?? []} defEq={defEq} onDone={(body) => create.mutate(body)} />

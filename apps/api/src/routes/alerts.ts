@@ -2,8 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { and, asc, count, desc, eq, gte, lt, lte, ne, sql } from "drizzle-orm";
 import { db, addDays, now } from "../db/client.ts";
 import { calibrationInstruments, contracts, equipment, parts, pmSchedules, serviceRequests, workOrders } from "../db/schema.ts";
-import { requireRole } from "../auth.ts";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import { requireRole, scopeByCenter } from "../auth.ts";
 
 /**
  * Límite de elementos por sección: el panel pinta los primeros N y los
@@ -12,11 +11,6 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
  * en JS: con 19.000+ filas eso dominaba el coste de la petición.
  */
 const LIST_LIMIT = 50;
-
-/** Condición de aislamiento por centro (superadmin sin X-Centro ve todo). */
-function centerCond(column: SQLiteColumn, centerId: number | null | undefined) {
-  return centerId == null ? undefined : eq(column, centerId);
-}
 
 export async function alertRoutes(app: FastifyInstance) {
   app.get("/api/alerts", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async (req) => {
@@ -27,8 +21,8 @@ export async function alertRoutes(app: FastifyInstance) {
     const in60 = addDays(today, 60);
 
     // ── Preventivos (PM) ──────────────────────────────────────────────
-    const pmVencidosWhere = and(lt(pmSchedules.nextDue, today), centerCond(pmSchedules.centerId, centerId));
-    const pmProximosWhere = and(gte(pmSchedules.nextDue, today), lt(pmSchedules.nextDue, in7), centerCond(pmSchedules.centerId, centerId));
+    const pmVencidosWhere = and(lt(pmSchedules.nextDue, today), scopeByCenter(pmSchedules.centerId, req));
+    const pmProximosWhere = and(gte(pmSchedules.nextDue, today), lt(pmSchedules.nextDue, in7), scopeByCenter(pmSchedules.centerId, req));
     const pmName = sql<string>`coalesce(${equipment.name}, 'Equipo') || ' · ' || ${pmSchedules.title}`;
     const pmList = (where: typeof pmVencidosWhere) =>
       db
@@ -44,8 +38,8 @@ export async function alertRoutes(app: FastifyInstance) {
     const pmProximos = pmList(pmProximosWhere);
 
     // ── Calibraciones (instrumentos) ──────────────────────────────────
-    const calVencidosWhere = and(lt(calibrationInstruments.nextDue, today), centerCond(calibrationInstruments.centerId, centerId));
-    const calProximosWhere = and(gte(calibrationInstruments.nextDue, today), lt(calibrationInstruments.nextDue, in30), centerCond(calibrationInstruments.centerId, centerId));
+    const calVencidosWhere = and(lt(calibrationInstruments.nextDue, today), scopeByCenter(calibrationInstruments.centerId, req));
+    const calProximosWhere = and(gte(calibrationInstruments.nextDue, today), lt(calibrationInstruments.nextDue, in30), scopeByCenter(calibrationInstruments.centerId, req));
     const calList = (where: typeof calVencidosWhere) =>
       db
         .select({ id: calibrationInstruments.id, name: calibrationInstruments.name, date: calibrationInstruments.nextDue })
@@ -59,7 +53,7 @@ export async function alertRoutes(app: FastifyInstance) {
     const calProximos = calList(calProximosWhere);
 
     // ── Avisos abiertos y OTs en curso ────────────────────────────────
-    const avisosWhere = and(eq(serviceRequests.status, "abierto"), centerCond(serviceRequests.centerId, centerId));
+    const avisosWhere = and(eq(serviceRequests.status, "abierto"), scopeByCenter(serviceRequests.centerId, req));
     const avisosAbiertos = db
       .select({
         id: serviceRequests.id,
@@ -77,7 +71,7 @@ export async function alertRoutes(app: FastifyInstance) {
     const otWhere = and(
       ne(workOrders.status, "completada"),
       ne(workOrders.status, "cancelada"),
-      centerCond(workOrders.centerId, centerId)
+      scopeByCenter(workOrders.centerId, req)
     );
     const otAbiertas = db
       .select({
@@ -94,7 +88,7 @@ export async function alertRoutes(app: FastifyInstance) {
     const otsCount = db.select({ n: count() }).from(workOrders).where(otWhere).get()?.n ?? 0;
 
     // ── Repuestos por debajo del mínimo de reposición ─────────────────
-    const partsWhere = and(lte(parts.stock, parts.minStock), centerCond(parts.centerId, centerId));
+    const partsWhere = and(lte(parts.stock, parts.minStock), scopeByCenter(parts.centerId, req));
     const partsBajoMinimo = db
       .select({
         id: parts.id,
@@ -109,7 +103,7 @@ export async function alertRoutes(app: FastifyInstance) {
     const partsCount = db.select({ n: count() }).from(parts).where(partsWhere).get()?.n ?? 0;
 
     // ── Garantías vencidas de equipos con fecha de garantía ───────────
-    const warrantyWhere = and(sql`${equipment.warrantyUntil} IS NOT NULL`, lt(equipment.warrantyUntil, today), centerCond(equipment.centerId, centerId));
+    const warrantyWhere = and(sql`${equipment.warrantyUntil} IS NOT NULL`, lt(equipment.warrantyUntil, today), scopeByCenter(equipment.centerId, req));
     const garantiasVencidas = db
       .select({ id: equipment.id, name: equipment.name, date: equipment.warrantyUntil })
       .from(equipment)
@@ -125,7 +119,7 @@ export async function alertRoutes(app: FastifyInstance) {
       sql`${contracts.endDate} IS NOT NULL`,
       gte(contracts.endDate, today),
       lt(contracts.endDate, in60),
-      centerCond(contracts.centerId, centerId)
+      scopeByCenter(contracts.centerId, req)
     );
     const contratosProximos = db
       .select({

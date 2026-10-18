@@ -587,6 +587,35 @@ WHERE center_id = 1;`);
       console.log(`   + ${idx.length} índices para pendientes, certificados y TCO`);
     },
   },
+  {
+    version: "0010",
+    name: "indices_share_contratos_adjuntos",
+    up: () => {
+      // Índices para los endpoints reescritos en SQL de la tanda 9:
+      // - /api/share/* (resumen, equipo y libro de certificados) pagina y
+      //   agrega por centro: share_links(center_id, …), equipment(center_id,
+      //   department, name) para el ORDER BY del listado público.
+      // - /api/contracts pagina por (center_id, end_date).
+      // - Detalle de equipo: adjuntos, tests y eventos de calibración se
+      //   buscan por su entidad.
+      const idx = [
+        "CREATE INDEX IF NOT EXISTS idx_share_links_center_created ON share_links (center_id, created_at);",
+        "CREATE INDEX IF NOT EXISTS idx_share_links_center_expires ON share_links (center_id, expires_at);",
+        "CREATE INDEX IF NOT EXISTS idx_equipment_center_dept_name ON equipment (center_id, department, name);",
+        "CREATE INDEX IF NOT EXISTS idx_contracts_center_end ON contracts (center_id, end_date);",
+        "CREATE INDEX IF NOT EXISTS idx_attachments_entity ON attachments (entity_type, entity_id);",
+        "CREATE INDEX IF NOT EXISTS idx_test_results_equipment ON test_results (equipment_id);",
+        "CREATE INDEX IF NOT EXISTS idx_calibration_events_instrument ON calibration_events (instrument_id);",
+        // El scheduler (cada 6 h) filtra por vencimiento/stock sin recorrer tablas enteras:
+        "CREATE INDEX IF NOT EXISTS idx_pm_schedules_next_due ON pm_schedules (next_due);",
+        "CREATE INDEX IF NOT EXISTS idx_calibration_instruments_next_due ON calibration_instruments (next_due);",
+        "CREATE INDEX IF NOT EXISTS idx_parts_stock ON parts (stock);",
+        "CREATE INDEX IF NOT EXISTS idx_work_orders_pm_schedule ON work_orders (pm_schedule_id);",
+      ];
+      for (const statement of idx) sqlite.exec(statement);
+      console.log(`   + ${idx.length} índices para share, contratos y detalle de equipo`);
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */

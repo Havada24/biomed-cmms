@@ -1,5 +1,6 @@
 import "dotenv/config";
 import Fastify from "fastify";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import cors from "@fastify/cors";
@@ -8,7 +9,7 @@ import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import rateLimit from "@fastify/rate-limit";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { authRoutes } from "./routes/auth.ts";
 import { equipmentRoutes } from "./routes/equipment.ts";
@@ -40,7 +41,7 @@ import { centerRoutes } from "./routes/centers.ts";
 import { supplierRoutes } from "./routes/suppliers.ts";
 import { requireAuth } from "./auth.ts";
 import { eq } from "drizzle-orm";
-import { db } from "./db/client.ts";
+import { db, sqlite } from "./db/client.ts";
 import { attachments as attachmentRows } from "./db/schema.ts";
 import { ZodError } from "zod";
 import type { FastifyError } from "fastify";
@@ -97,8 +98,36 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Cabeceras de seguridad (helmet): CSP estricta en producción, nosniff,
   // anti-clickjacking y referrer seguro. crossOriginResourcePolicy 'cross-origin'
   // para que la SPA (otro origen) pueda mostrar /uploads/* y certificados.
+  // La SPA no carga recursos externos (sin CDNs ni fuentes remotas), así que la
+  // política puede ser estricta: scripts solo del propio origen, sin objetos
+  // incrustados, y `style-inline` porque React y Tailwind generan estilos
+  // inline (atributo style y <style> inyectados).
   await app.register(helmet, {
-    contentSecurityPolicy: NODE_ENV === "production" ? undefined : false,
+    contentSecurityPolicy:
+      NODE_ENV === "production"
+        ? {
+            directives: {
+              defaultSrc: ["'self'"],
+              baseUri: ["'self'"],
+              scriptSrc: ["'self'"],
+              styleSrc: ["'self'", "'unsafe-inline'"],
+              imgSrc: ["'self'", "data:", "blob:"],
+              mediaSrc: ["'self'", "blob:"],
+              fontSrc: ["'self'", "data:"],
+              connectSrc: ["'self'", "https://fcm.googleapis.com", "https://updates.push.services.mozilla.com"],
+              workerSrc: ["'self'", "blob:"],
+              manifestSrc: ["'self'"],
+              objectSrc: ["'none'"],
+              frameSrc: ["'none'"],
+              frameAncestors: ["'none'"],
+              formAction: ["'self'"],
+              // helmet lo añade por defecto; se quita para no romper despliegues
+              // servidos por HTTP puro (sin TLS en el proxy). La subida a HTTPS
+              // la acomete el proxy inverso (recomendado en docs/RENDIMIENTO.md).
+              upgradeInsecureRequests: null,
+            },
+          }
+        : false,
     crossOriginResourcePolicy: { policy: "cross-origin" },
   });
   await app.register(jwt, { secret });
@@ -154,6 +183,25 @@ export async function buildApp(): Promise<FastifyInstance> {
     return reply.sendFile(safe);
   });
 
+  // ETag débil + revalidación para GET de la API: si el cliente repite la
+  // petición con If-None-Match y el cuerpo no ha cambiado responde 304 sin
+  // payload (ahorro de ancho de banda en redes hospitalarias). Solo aplica a
+  // respuestas JSON pequeñas; streams (PDF/CSV) quedan fuera.
+  const apiEtag = async (req: FastifyRequest, reply: FastifyReply, payload: unknown) => {
+    if (req.method !== "GET" || typeof payload !== "string" || payload.length === 0 || payload.length > 1_000_000) return payload;
+    if (!req.url.startsWith("/api/")) return payload;
+    const etag = `W/"${createHash("sha1").update(payload).digest("base64url").slice(0, 27)}"`;
+    reply.header("ETag", etag);
+    reply.header("Cache-Control", "no-cache");
+    const inm = req.headers["if-none-match"];
+    if (typeof inm === "string" && inm.split(",").some((t) => t.trim() === etag)) {
+      reply.code(304);
+      return "";
+    }
+    return payload;
+  };
+  app.addHook("onSend", apiEtag);
+
   await app.register(authRoutes);
   await app.register(equipmentRoutes);
   await app.register(workOrderRoutes);
@@ -183,7 +231,63 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(centerRoutes);
   await app.register(supplierRoutes);
 
-  app.get("/api/health", async () => ({ status: "ok", time: new Date().toISOString() }));
+  // Sonda de salud: ping real a la BD + espacio ocupado por /uploads con
+  // caché de 60 s (el healthcheck del balanceador la llama cada 30 s y no
+  // conviene recorrer el árbol de adjuntos en cada petición).
+  let uploadsCache: { at: number; bytes: number; files: number } | null = null;
+  const dirSize = (dir: string): { bytes: number; files: number } => {
+    let bytes = 0;
+    let files = 0;
+    const stack = [dir];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(cur, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const e of entries) {
+        const full = path.join(cur, e.name);
+        if (e.isDirectory()) stack.push(full);
+        else {
+          try {
+            bytes += fs.statSync(full).size;
+            files += 1;
+          } catch {
+            /* fichero borrado durante el recorrido */
+          }
+        }
+      }
+    }
+    return { bytes, files };
+  };
+
+  app.get("/api/health", async (_req, reply) => {
+    let dbOk = true;
+    let dbError: string | undefined;
+    try {
+      sqlite.prepare("select 1").get();
+    } catch (err) {
+      dbOk = false;
+      dbError = err instanceof Error ? err.message : String(err);
+    }
+
+    const nowMs = Date.now();
+    if (!uploadsCache || nowMs - uploadsCache.at > 60_000) {
+      uploadsCache = { at: nowMs, ...dirSize(uploadsDir) };
+    }
+
+    const body = {
+      status: dbOk ? "ok" : "degraded",
+      time: new Date().toISOString(),
+      uptimeSec: Math.round(process.uptime()),
+      db: { ok: dbOk, ...(dbError ? { error: dbError } : {}) },
+      uploads: { bytes: uploadsCache.bytes, files: uploadsCache.files },
+      version: process.env.npm_package_version ?? null,
+    };
+    return reply.code(dbOk ? 200 : 503).send(body);
+  });
 
   return app;
 }

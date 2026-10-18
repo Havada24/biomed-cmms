@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, now } from "../db/client.ts";
 import { equipment, serviceRequests, workOrders } from "../db/schema.ts";
@@ -11,20 +11,52 @@ import { triggerWebhooks } from "../lib/webhooks.ts";
 import { audit } from "../lib/audit.ts";
 
 export async function requestRoutes(app: FastifyInstance) {
-  // Listado de avisos (todas las roles autenticados)
+  // Listado de avisos (todas las roles autenticados).
+  // `page` opcional: sin él se mantiene el array clásico (compat, acotado a
+  // 1000); con él se pagina en SQL. En un hospital con años de avisos la lista
+  // entera era una de las respuestas más pesadas de la API.
   app.get("/api/requests", { preHandler: requireRole("admin", "tecnico", "enfermeria") }, async (req) => {
-    const conds = [scopeByCenter(serviceRequests.centerId, req)!];
-    const rows = db.select({
-      id: serviceRequests.id,
-      equipmentId: serviceRequests.equipmentId,
-      equipmentName: equipment.name,
-      reportedBy: serviceRequests.reportedBy,
-      description: serviceRequests.description,
-      status: serviceRequests.status,
-      workOrderId: serviceRequests.workOrderId,
-      createdAt: serviceRequests.createdAt,
-    }).from(serviceRequests).innerJoin(equipment, eq(serviceRequests.equipmentId, equipment.id)).where(and(...conds)).all();
-    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const q = z
+      .object({
+        status: z.enum(["abierto", "convertido", "cerrado"]).optional(),
+        page: z.coerce.number().int().min(1).optional(),
+        pageSize: z.coerce.number().int().min(1).max(200).default(25),
+      })
+      .parse(req.query);
+
+    const conds = [scopeByCenter(serviceRequests.centerId, req)];
+    if (q.status) conds.push(eq(serviceRequests.status, q.status));
+    const scope = and(...conds);
+
+    const base = db
+      .select({
+        id: serviceRequests.id,
+        equipmentId: serviceRequests.equipmentId,
+        equipmentName: equipment.name,
+        reportedBy: serviceRequests.reportedBy,
+        description: serviceRequests.description,
+        status: serviceRequests.status,
+        workOrderId: serviceRequests.workOrderId,
+        createdAt: serviceRequests.createdAt,
+      })
+      .from(serviceRequests)
+      .innerJoin(equipment, eq(serviceRequests.equipmentId, equipment.id))
+      .where(scope);
+
+    // Orden determinista en SQL (más reciente primero) antes de paginar.
+    const ordered = base.orderBy(desc(serviceRequests.createdAt), desc(serviceRequests.id));
+
+    if (q.page == null) return ordered.limit(1000).all();
+
+    const total =
+      db
+        .select({ n: count() })
+        .from(serviceRequests)
+        .innerJoin(equipment, eq(serviceRequests.equipmentId, equipment.id))
+        .where(scope)
+        .get()?.n ?? 0;
+    const items = ordered.limit(q.pageSize).offset((q.page - 1) * q.pageSize).all();
+    return { items, total, page: q.page, pageSize: q.pageSize };
   });
 
   // Crear aviso (cualquier usuario autenticado). reportedBy SIEMPRE del actor

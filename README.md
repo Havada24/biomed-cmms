@@ -250,6 +250,17 @@ con sistemas externos (BIE/HIS/BI).
   `dark:*` que no llegaban a aplicarse) y **trabajo de rendimiento**: informe de concurrencia
   con `scripts/loadtest.mjs`, agregación en SQL del dashboard, índices, `ANALYZE` y rate limit
   configurable (`RATE_LIMIT_MAX`). Detalle en `docs/RENDIMIENTO.md`.
+- ✅ **Tanda 8**: **retención de logs configurable** (`NOTIFICATIONS_RETENTION_DAYS` para
+  notificaciones leídas, `AUDIT_RETENTION_DAYS=0` por defecto por trazabilidad ISO 9001),
+  con poda idempotente cada 6 h; `/api/alerts`, el libro de certificados y el informe de
+  coste por equipo reescritos con agregados y `COUNT(*)` en SQL, y la **migración 0009**
+  (9 índices para pendientes, certificados y TCO).
+- ✅ **Tanda 9** (endurecimiento): **CSP estricta en producción**, **rate limit de login por
+  cuenta y por cuenta+IP** (además del límite por IP), **health check real** (ping a la BD +
+  espacio de `/uploads`), **apagado ordenado** (`SIGTERM` cierra Fastify y SQLite), **ETag +
+  304** en la API, **transacciones atómicas** en cierre de OT, recepción de OC y consumo de
+  repuestos, contratos/`share`/historiales paginados en SQL, scheduler que no puede tumbar el
+  proceso y **migración 0010** (11 índices). Detalle en `docs/RENDIMIENTO.md`.
 - ☐ **Modelo SaaS** con self-host free (pendiente).
 
 Detalle con estado por módulo en `docs/ESPECIFICACION.md`.
