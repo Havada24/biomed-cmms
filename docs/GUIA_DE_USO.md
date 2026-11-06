@@ -479,4 +479,4 @@ contratos, calibraciones y avisos de ejemplo.
 - [`README.md`](../README.md) — instalación, desarrollo, Docker, API y despliegue.
 - [`docs/ESPECIFICACION.md`](ESPECIFICACION.md) — alcance funcional y estado por módulo.
 - [`docs/RENDIMIENTO.md`](RENDIMIENTO.md) — pruebas de carga y recomendaciones.
-- [`docs/GUIA-USUARIO-BIOMED-CMMS.pdf`](GUIA-USUARIO-BIOMED-CMMS.pdf) — guía en PDF.
+- [`docs/GUIA-USUARIO-BIOMED-CMMS.pdf`](GUIA-USUARIO-BIOMED-CMMS.pdf) — la misma guía en PDF (42 páginas, con capturas).

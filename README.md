@@ -14,6 +14,9 @@ la administración del centro. Incluye capturas reales de la interfaz con datos 
 
 [![Asistente de instalación de la app de escritorio](docs/img/20-asistente-escritorio.png)](docs/GUIA_DE_USO.md)
 
+También está disponible en **PDF**: [`docs/GUIA-USUARIO-BIOMED-CMMS.pdf`](docs/GUIA-USUARIO-BIOMED-CMMS.pdf)
+(42 páginas, con las capturas integradas).
+
 ## Stack
 
 - **Frontend:** React 19 · TypeScript · Vite · Tailwind CSS 4 · TanStack Query · React Router
