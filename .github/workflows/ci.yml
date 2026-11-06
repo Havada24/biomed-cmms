@@ -31,3 +31,19 @@ jobs:
       - run: npm ci
       - run: npm run typecheck -w @biomed/web
       - run: npm run build -w @biomed/web
+
+  desktop:
+    # El sidecar empaqueta node.exe y better-sqlite3 para Windows, así que el
+    # build se valida en un runner Windows (no cruza desde Linux).
+    name: Desktop · typecheck + build + smoke
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck -w @biomed/desktop
+      - run: npm run build -w @biomed/desktop
+      - run: npm run smoke -w @biomed/desktop
