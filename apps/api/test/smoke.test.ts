@@ -19,7 +19,7 @@ import type { FastifyInstance } from "fastify";
 // que vitest carga antes de importar este fichero (aislamiento real de la BD).
 
 import { buildApp } from "../src/app.ts";
-import { db } from "../src/db/client.ts";
+import { db, sqlite } from "../src/db/client.ts";
 import { equipment, nonConformities, users } from "../src/db/schema.ts";
 import "../src/db/migrate.ts";
 
@@ -58,7 +58,7 @@ const VALID_PNG = Buffer.from(
 beforeAll(async () => {
   const hash = await bcrypt.hash("admin123", 4);
   const admin = db.insert(users)
-    .values({ name: "Tester Admin", email: "admin@test.local", passwordHash: hash, role: "admin", active: true, centerId: 1, createdAt: new Date().toISOString() })
+    .values({ name: "Tester Admin", username: "admin", email: "admin@test.local", passwordHash: hash, role: "admin", active: true, centerId: 1, createdAt: new Date().toISOString() })
     .returning()
     .get();
   adminId = admin.id;
@@ -87,6 +87,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (app) await app.close();
+  // Windows no libera el fichero SQLite hasta cerrar la conexión.
+  try {
+    sqlite.close();
+  } catch {
+    /* ya cerrada */
+  }
   fs.rmSync(process.env.BIOMED_DATA_DIR!, { recursive: true, force: true });
 });
 
@@ -102,6 +108,13 @@ describe("salud y autenticación", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().token).toBeTruthy();
     expect(res.json().user.role).toBe("admin");
+  });
+
+  it("login por nombre de usuario devuelve token y el username", async () => {
+    const res = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(21), payload: { username: "admin", password: "admin123" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().token).toBeTruthy();
+    expect(res.json().user.username).toBe("admin");
   });
 
   it("login con contraseña incorrecta → 401", async () => {
@@ -395,7 +408,7 @@ describe("seguridad · tanda 8b (autorización y validación)", () => {
   it("enfermeria no puede descargar adjuntos de órdenes de trabajo", async () => {
     // Crear una usuaria de enfermería y obtener token
     const hash = await bcrypt.hash("nurse123", 4);
-    db.insert(users).values({ name: "Enf Test", email: "enf8b@test.local", passwordHash: hash, role: "enfermeria", active: true, centerId: 1, createdAt: new Date().toISOString() }).run();
+    db.insert(users).values({ name: "Enf Test", username: "enf8b", email: "enf8b@test.local", passwordHash: hash, role: "enfermeria", active: true, centerId: 1, createdAt: new Date().toISOString() }).run();
     const login = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(63), payload: { email: "enf8b@test.local", password: "nurse123" } });
     const tokenN = login.json().token as string;
 

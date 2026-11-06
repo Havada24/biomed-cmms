@@ -16,6 +16,8 @@ export const centers = sqliteTable("centers", {
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
+  /** Login por usuario (el email queda como dato de contacto). */
+  username: text("username").notNull(),
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   role: text("role", { enum: ["admin", "tecnico", "enfermeria"] }).notNull(),

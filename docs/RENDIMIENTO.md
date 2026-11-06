@@ -177,7 +177,7 @@ BIOMED_DATA_DIR=/tmp/perftest PORT=4011 RATE_LIMIT_MAX=10000000 NODE_ENV=product
 
 # 2) token y ejecución
 TOKEN=$(curl -s -X POST localhost:4011/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"admin@demo.local","password":"admin123"}' | grep -oE '"token":"[^"]+' | cut -d\" -f4)
+  -d '{"username":"admin","password":"admin123"}' | grep -oE '"token":"[^"]+' | cut -d\" -f4)
 PERF_PID=$(ss -ltnp | grep :4011 | grep -oE 'pid=[0-9]+' | cut -d= -f2) \
   TOKEN=$TOKEN LEVELS=1,10,25,50,100,200 DUR=5000 node scripts/loadtest.mjs
 ```

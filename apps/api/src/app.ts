@@ -284,10 +284,47 @@ export async function buildApp(): Promise<FastifyInstance> {
       uptimeSec: Math.round(process.uptime()),
       db: { ok: dbOk, ...(dbError ? { error: dbError } : {}) },
       uploads: { bytes: uploadsCache.bytes, files: uploadsCache.files },
-      version: process.env.npm_package_version ?? null,
+      version: process.env.npm_package_version ?? process.env.APP_VERSION ?? null,
     };
     return reply.code(dbOk ? 200 : 503).send(body);
   });
+
+  // ── SPA estática (app de escritorio: API y web en un solo puerto) ──────
+  // En el despliegue Docker la SPA la sirve nginx y el API queda detrás. La app
+  // de escritorio (modo servidor) necesita un único proceso/origen: se sirve la
+  // build de la web desde WEB_DIR y las rutas del router de React se resuelven
+  // con index.html. Sin WEB_DIR (Docker/CI) no se registra nada.
+  const webDir = process.env.WEB_DIR ? path.resolve(process.env.WEB_DIR) : "";
+  const webIndex = webDir ? path.join(webDir, "index.html") : "";
+  if (webDir && fs.existsSync(webIndex)) {
+    const indexHtml = fs.readFileSync(webIndex);
+    await app.register(fastifyStatic, {
+      root: webDir,
+      prefix: "/",
+      index: "index.html",
+      // /uploads ya registró sendFile; evitar el decorador duplicado.
+      decorateReply: false,
+      setHeaders: (reply, filePath) => {
+        const name = path.basename(filePath);
+        if (name === "index.html" || name === "sw.js" || name === "manifest.webmanifest") {
+          reply.header("Cache-Control", "no-cache, must-revalidate");
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          reply.header("Cache-Control", "public, max-age=31536000, immutable");
+        }
+      },
+    });
+    // Fallback del router: cualquier ruta que no sea API/adjunto devuelve la SPA.
+    app.setNotFoundHandler((req, reply) => {
+      const url = req.raw.url ?? "";
+      if (url.startsWith("/api/") || url.startsWith("/uploads/")) {
+        return reply.code(404).send({ error: "No encontrado" });
+      }
+      reply.header("Content-Type", "text/html; charset=utf-8");
+      reply.header("Cache-Control", "no-cache, must-revalidate");
+      return reply.send(indexHtml);
+    });
+    app.log.info({ webDir }, "SPA estática servida por el API");
+  }
 
   return app;
 }

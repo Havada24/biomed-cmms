@@ -44,7 +44,8 @@ export default function Users() {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-400 dark:border-slate-800">
-                  <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Usuario</SortableTh>
+                  <SortableTh k="name" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Nombre</SortableTh>
+                  <SortableTh k="username" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Usuario</SortableTh>
                   <SortableTh k="email" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Email</SortableTh>
                   <SortableTh k="role" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Rol</SortableTh>
                   <SortableTh k="centerId" sortKey={sortKey} dir={dir} onToggle={toggle} className="px-3 py-2 text-left">Centro</SortableTh>
@@ -62,6 +63,7 @@ export default function Users() {
                         {u.name}
                       </div>
                     </td>
+                    <td className="px-3 py-2.5 font-mono text-xs font-medium text-slate-700">{u.username}</td>
                     <td className="px-3 py-2.5 text-slate-500">{u.email}</td>
                     <td className="px-3 py-2.5">
                       <select
@@ -138,7 +140,7 @@ function ResetPassword({ user, onDone }: { user: User; onDone: () => void }) {
       className="space-y-4"
     >
       <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-        {user.email} — se establece una nueva contraseña de acceso.
+        {user.username} ({user.email}) — se establece una nueva contraseña de acceso.
       </p>
       <Field label="Nueva contraseña (mín. 6)" required>
         <input className={inputCls} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
@@ -161,13 +163,14 @@ function ResetPassword({ user, onDone }: { user: User; onDone: () => void }) {
 function CreateUser({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>("tecnico");
   const [error, setError] = useState("");
 
   const mut = useMutation({
-    mutationFn: () => apiPost("/api/auth/register", { name, email, password, role }),
+    mutationFn: () => apiPost("/api/auth/register", { name, username, email, password, role }),
     onSuccess: () => {
       toast.success("Usuario creado");
       onDone();
@@ -183,6 +186,19 @@ function CreateUser({ onDone }: { onDone: () => void }) {
       <Field label="Nombre" required>
         <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre y apellidos" />
       </Field>
+      <Field label="Usuario (para iniciar sesión)" required>
+        <input
+          className={inputCls}
+          value={username}
+          onChange={(e) => setUsername(e.target.value.toLowerCase())}
+          placeholder="luis.tecnico"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          pattern="[a-zA-Z0-9._-]{3,32}"
+          title="3-32 caracteres: letras, números, punto, guion o guion bajo"
+        />
+      </Field>
       <Field label="Email" required>
         <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="usuario@hospital.local" />
       </Field>
@@ -197,7 +213,7 @@ function CreateUser({ onDone }: { onDone: () => void }) {
       {error && <p className="text-xs text-rose-600">{error}</p>}
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1.5 text-xs text-slate-400"><UserCog size={14} /> El rol define permisos en la app</span>
-        <Button type="submit" disabled={!name || !email || password.length < 6}>Crear usuario</Button>
+        <Button type="submit" disabled={!name || !/^[a-zA-Z0-9._-]{3,32}$/.test(username) || !email || password.length < 6}>Crear usuario</Button>
       </div>
     </form>
   );

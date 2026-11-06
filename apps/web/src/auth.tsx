@@ -10,7 +10,7 @@ interface AuthSession {
 interface AuthCtx {
   user: User | null;
   ready: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => void;
   hasRole: (...roles: UserRole[]) => boolean;
   /** Administrador global (gestiona centros y opera en cualquiera). */
@@ -60,8 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [applyUser]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const session = await apiPost<AuthSession>("/api/auth/login", { email, password });
+  const login = useCallback(async (username: string, password: string) => {
+    const session = await apiPost<AuthSession>("/api/auth/login", { username, password });
     setToken(session.token);
     applyUser(session.user);
   }, [applyUser]);

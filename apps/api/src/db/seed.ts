@@ -73,25 +73,25 @@ async function seed() {
   const [admin, tec, enf] = db
     .insert(users)
     .values([
-      { name: "Ana Admin", email: adminEmail, passwordHash: pass(adminPassword), role: "admin", active: true, superadmin: true, centerId: 1, createdAt: t },
-      { name: "Luis Técnico", email: "tecnico@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, centerId: 1, createdAt: t },
-      { name: "Marta Enfermería", email: "enfermeria@demo.local", passwordHash: pass("enfermeria123"), role: "enfermeria", active: true, centerId: 1, createdAt: t },
+      { name: "Ana Admin", username: "admin", email: adminEmail, passwordHash: pass(adminPassword), role: "admin", active: true, superadmin: true, centerId: 1, createdAt: t },
+      { name: "Luis Técnico", username: "tecnico", email: "tecnico@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, centerId: 1, createdAt: t },
+      { name: "Marta Enfermería", username: "enfermeria", email: "enfermeria@demo.local", passwordHash: pass("enfermeria123"), role: "enfermeria", active: true, centerId: 1, createdAt: t },
     ])
     .returning()
     .all();
 
-  console.log(`👤 Usuarios: ${admin.email}${isProd ? "" : " / admin123"} · ${tec.email}${isProd ? "" : " / tecnico123"}`);
+  console.log(`👤 Usuarios: ${admin.username}${isProd ? "" : " / admin123"} · ${tec.username}${isProd ? "" : " / tecnico123"}`);
 
   // Usuarios del segundo centro (demostración de aislamiento multi-centro)
   const satAdmin = db
     .insert(users)
     .values([
-      { name: "Sara Admin", email: "admin2@demo.local", passwordHash: pass("admin123"), role: "admin", active: true, superadmin: false, centerId: satId, createdAt: t },
-      { name: "Pablo Técnico", email: "tecnico2@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, superadmin: false, centerId: satId, createdAt: t },
+      { name: "Sara Admin", username: "admin2", email: "admin2@demo.local", passwordHash: pass("admin123"), role: "admin", active: true, superadmin: false, centerId: satId, createdAt: t },
+      { name: "Pablo Técnico", username: "tecnico2", email: "tecnico2@demo.local", passwordHash: pass("tecnico123"), role: "tecnico", active: true, superadmin: false, centerId: satId, createdAt: t },
     ])
     .returning()
     .all();
-  console.log(`🏥 ${satAdmin.length} usuarios del Hospital Satélite: admin2@demo.local / tecnico2@demo.local (admin123 / tecnico123)`);
+  console.log(`🏥 ${satAdmin.length} usuarios del Hospital Satélite: admin2 / tecnico2 (admin123 / tecnico123)`);
 
   const eqs = db
     .insert(equipment)

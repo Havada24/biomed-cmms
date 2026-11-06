@@ -17,12 +17,16 @@
     "db:backup": "npm run db:backup -w @biomed/api",
     "db:restore": "npm run db:restore -w @biomed/api",
     "test": "npm run test -w @biomed/api",
-    "typecheck": "npm run typecheck -w @biomed/api && npm run typecheck -w @biomed/web"
+    "typecheck": "npm run typecheck -w @biomed/api && npm run typecheck -w @biomed/web && npm run typecheck -w @biomed/desktop",
+    "desktop": "npm run dev -w @biomed/desktop",
+    "desktop:build": "npm run build -w @biomed/desktop",
+    "desktop:dist": "npm run dist -w @biomed/desktop",
+    "desktop:smoke": "npm run smoke -w @biomed/desktop"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22 <23"
   }
 }

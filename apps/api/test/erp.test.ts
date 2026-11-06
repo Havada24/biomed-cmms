@@ -15,7 +15,7 @@ import bcrypt from "bcryptjs";
 import type { FastifyInstance } from "fastify";
 
 import { buildApp } from "../src/app.ts";
-import { db } from "../src/db/client.ts";
+import { db, sqlite } from "../src/db/client.ts";
 import { centers, equipment, parts, partUsages, suppliers, users, workOrders } from "../src/db/schema.ts";
 import { eq } from "drizzle-orm";
 // Efecto: aplica las migraciones sobre la BD aislada (incluye el centro base id 1).
@@ -57,8 +57,8 @@ beforeAll(async () => {
   const hash = await bcrypt.hash("admin123", 4);
   db.insert(users)
     .values([
-      { name: "Admin Global ERP", email: "erp-global@test.local", passwordHash: hash, role: "admin", active: true, superadmin: true, centerId: 1, createdAt: t },
-      { name: "Admin Centro 2 ERP", email: "erp-c2@test.local", passwordHash: hash, role: "admin", active: true, superadmin: false, centerId: c2Id, createdAt: t },
+      { name: "Admin Global ERP", username: "erp-global", email: "erp-global@test.local", passwordHash: hash, role: "admin", active: true, superadmin: true, centerId: 1, createdAt: t },
+      { name: "Admin Centro 2 ERP", username: "erp-c2", email: "erp-c2@test.local", passwordHash: hash, role: "admin", active: true, superadmin: false, centerId: c2Id, createdAt: t },
     ])
     .run();
 
@@ -86,6 +86,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (app) await app.close();
+  // Windows no libera el fichero SQLite hasta cerrar la conexión.
+  try {
+    sqlite.close();
+  } catch {
+    /* ya cerrada */
+  }
   fs.rmSync(process.env.BIOMED_DATA_DIR!, { recursive: true, force: true });
 });
 

@@ -17,7 +17,7 @@ import bcrypt from "bcryptjs";
 import type { FastifyInstance } from "fastify";
 
 import { buildApp } from "../src/app.ts";
-import { db } from "../src/db/client.ts";
+import { db, sqlite } from "../src/db/client.ts";
 import { users } from "../src/db/schema.ts";
 // Efecto: aplica las migraciones sobre la BD aislada en el arranque del test
 // (mismo patrón que smoke/modulos).
@@ -34,8 +34,8 @@ beforeAll(async () => {
   const techHash = await bcrypt.hash("tecnico123", 4);
   db.insert(users)
     .values([
-      { name: "Admin Int", email: "int@test.local", passwordHash: hash, role: "admin", active: true, centerId: 1, createdAt: new Date().toISOString() },
-      { name: "Tecnico Int", email: "int-tec@test.local", passwordHash: techHash, role: "tecnico", active: true, centerId: 1, createdAt: new Date().toISOString() },
+      { name: "Admin Int", username: "int", email: "int@test.local", passwordHash: hash, role: "admin", active: true, centerId: 1, createdAt: new Date().toISOString() },
+      { name: "Tecnico Int", username: "int-tec", email: "int-tec@test.local", passwordHash: techHash, role: "tecnico", active: true, centerId: 1, createdAt: new Date().toISOString() },
     ])
     .run();
   app = await buildApp();
@@ -47,6 +47,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (app) await app.close();
+  // Windows no libera el fichero SQLite hasta cerrar la conexión.
+  try {
+    sqlite.close();
+  } catch {
+    /* ya cerrada */
+  }
   fs.rmSync(process.env.BIOMED_DATA_DIR!, { recursive: true, force: true });
 });
 

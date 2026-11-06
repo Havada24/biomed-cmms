@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Biomed CMMS · Configuración</title>
+    <link rel="stylesheet" href="wizard.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <img src="icon.png" alt="" />
+        <div>
+          <h1>Biomed CMMS</h1>
+          <p>Asistente de instalación</p>
+        </div>
+      </div>
+      <span class="badge" id="modeBadge">Sin configurar</span>
+    </header>
+
+    <main>
+      <h2>¿Cómo se usará este equipo?</h2>
+      <p class="lead">
+        Elige una opción. Podrás cambiarla después desde el menú de la bandeja del sistema.
+      </p>
+
+      <div class="grid">
+        <section class="card" id="serverCard">
+          <div class="card-head">
+            <span class="ico">🖥️</span>
+            <div>
+              <h3>Este equipo es el servidor</h3>
+              <p>Guarda aquí la base de datos y comparte la aplicación con el resto de la red local.</p>
+            </div>
+          </div>
+
+          <label class="field">
+            Puerto de escucha
+            <input id="port" type="number" min="1024" max="65535" value="4000" />
+          </label>
+
+          <div class="firstadmin" id="adminBlock" hidden>
+            <p class="note">
+              Primera puesta en marcha: indica el hospital o centro de salud y crea la cuenta de
+              administrador. Con ella entrarás en la aplicación para dar de alta al resto del personal.
+            </p>
+            <label class="field">
+              Hospital o centro de salud
+              <input id="centerName" type="text" placeholder="Hospital General / Centro de Salud Norte" maxlength="120" autocomplete="organization" />
+            </label>
+            <label class="field">
+              Nombre del administrador
+              <input id="adminName" type="text" placeholder="Administrador" autocomplete="name" />
+            </label>
+            <label class="field">
+              Usuario (para iniciar sesión)
+              <input id="adminUsername" type="text" placeholder="admin" spellcheck="false" autocomplete="username" autocapitalize="none" />
+            </label>
+            <label class="field">
+              Correo electrónico (opcional)
+              <input id="adminEmail" type="email" placeholder="admin@hospital.local" spellcheck="false" autocomplete="email" />
+            </label>
+            <label class="field">
+              Contraseña
+              <input id="adminPassword" type="password" placeholder="Mínimo 8 caracteres" autocomplete="new-password" />
+            </label>
+          </div>
+
+          <button class="primary" id="startServer">Iniciar servidor en este equipo</button>
+
+          <div class="status" id="serverStatus" hidden></div>
+
+          <div class="result" id="serverResult" hidden>
+            <div class="urlrow">
+              <span>En este equipo</span>
+              <code id="localUrl"></code>
+              <button class="ghost" data-copy="localUrl" type="button">Copiar</button>
+            </div>
+            <div class="urlrow">
+              <span>En la red local</span>
+              <code id="lanUrl"></code>
+              <button class="ghost" data-copy="lanUrl" type="button">Copiar</button>
+            </div>
+            <div class="qrbox">
+              <img id="qr" alt="Código QR para conectarse" />
+              <p>Escanea desde otro equipo o móvil para abrir la aplicación.</p>
+            </div>
+            <div class="actions">
+              <button class="primary" id="openServer" type="button">Abrir la aplicación</button>
+              <button class="secondary" id="firewall" type="button">Permitir en el firewall</button>
+            </div>
+            <p class="hint" id="firewallMsg"></p>
+          </div>
+        </section>
+
+        <section class="card" id="clientCard">
+          <div class="card-head">
+            <span class="ico">🌐</span>
+            <div>
+              <h3>Conectarse a un servidor</h3>
+              <p>Este equipo solo abre la aplicación de un servidor Biomed que ya está en la red.</p>
+            </div>
+          </div>
+
+          <label class="field">
+            Dirección del servidor
+            <input id="serverUrl" type="text" placeholder="http://192.168.1.50:4000" spellcheck="false" />
+          </label>
+
+          <label class="field">
+            Nombre (opcional)
+            <input id="serverName" type="text" placeholder="Hospital Central" />
+          </label>
+
+          <div class="row">
+            <button class="secondary" id="testServer" type="button">Probar conexión</button>
+            <button class="primary" id="saveClient" type="button">Guardar y conectar</button>
+          </div>
+
+          <div class="status" id="clientStatus" hidden></div>
+        </section>
+      </div>
+
+      <section class="profiles" id="profiles" hidden>
+        <h3>Servidores guardados</h3>
+        <div id="profileList" class="profile-list"></div>
+      </section>
+    </main>
+
+    <footer>
+      <div>
+        <span id="version">Biomed CMMS</span> · Datos en <code id="dataDir"></code>
+      </div>
+      <div class="foot-actions">
+        <button class="ghost" id="openData" type="button">Abrir carpeta</button>
+        <button class="ghost" id="quit" type="button">Salir</button>
+      </div>
+    </footer>
+
+    <script src="wizard.js"></script>
+  </body>
+</html>

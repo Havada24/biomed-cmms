@@ -6,12 +6,21 @@ Sistema de gestión del mantenimiento de **equipos electromédicos** (CMMS/GMAO)
 departamentos de electromedicina, al nivel de los productos del mercado y orientado
 a la normativa española.
 
+## 📘 Guía de uso con capturas
+
+La **[Guía de uso de Biomed CMMS](docs/GUIA_DE_USO.md)** explica paso a paso la app de escritorio
+(asistente, modo servidor/cliente, QR, firewall y bandeja), el acceso por usuario, todos los módulos y
+la administración del centro. Incluye capturas reales de la interfaz con datos de demostración.
+
+[![Asistente de instalación de la app de escritorio](docs/img/20-asistente-escritorio.png)](docs/GUIA_DE_USO.md)
+
 ## Stack
 
 - **Frontend:** React 19 · TypeScript · Vite · Tailwind CSS 4 · TanStack Query · React Router
 - **API:** Node 22 · Fastify 5 · TypeScript · Drizzle ORM
 - **BD:** SQLite (`better-sqlite3`) local — migrable a PostgreSQL
-- **Auth:** JWT + bcrypt (roles: `admin`, `tecnico`, `enfermeria`)
+- **Auth:** JWT + bcrypt (acceso por **usuario** y contraseña; roles: `admin`, `tecnico`, `enfermeria`)
+- **Interfaz:** modo claro y oscuro (acentos esmeralda y superficies slate), responsive e instalable como PWA
 
 ## Estructura
 
@@ -19,14 +28,17 @@ a la normativa española.
 biomed-cmms/
 ├── apps/
 │   ├── web/          # SPA React
-│   └── api/          # API REST Fastify
+│   ├── api/          # API REST Fastify
+│   └── desktop/      # App de escritorio Electron (servidor local o cliente)
 ├── packages/
 │   └── shared/       # Schemas Zod + tipos compartidos
 ├── scripts/
 │   └── loadtest.mjs  # generador de carga sin dependencias (docs/RENDIMIENTO.md)
 └── docs/
+    ├── GUIA_DE_USO.md        # guía paso a paso con capturas de la app
+    ├── img/                  # capturas usadas en la guía y el README
     ├── ESPECIFICACION.md
-    └── RENDIMIENTO.md    # pruebas de concurrencia, techo real y recomendaciones
+    └── RENDIMIENTO.md        # pruebas de concurrencia, techo real y recomendaciones
 ```
 
 ## Desarrollo
@@ -45,8 +57,49 @@ puerto) sin tocar código; la web elige el siguiente puerto libre:
 PORT=4010 BIOMED_API_URL=http://localhost:4010 npm run dev   # API :4010 + Web :517x
 ```
 
-Usuarios demo: `admin@demo.local` / `admin123` · `tecnico@demo.local` / `tecnico123`
-(las credenciales solo se precargan en el formulario de login en **desarrollo**; en producción el formulario arranca vacío)
+Usuarios demo: `admin` / `admin123` · `tecnico` / `tecnico123`
+(el acceso es por **nombre de usuario**; el email queda como dato de contacto. Las credenciales solo se
+precargan en el formulario de login en **desarrollo**; en producción el formulario arranca vacío)
+
+## App de escritorio (Electron)
+
+`apps/desktop` empaqueta la aplicación como ejecutable de Windows con dos modos:
+
+| Modo | Qué hace |
+|---|---|
+| **Este PC es el servidor** | Arranca el API como *sidecar* con un `node.exe` 22 propio: sirve la SPA, `/api`, `/uploads` y guarda SQLite en `%APPDATA%` (sin Docker). |
+| **Conectarse a un servidor** | Carga la SPA del servidor de la red (`http://IP:puerto`) en la misma ventana. Frontend y backend siempre coinciden de versión. |
+
+Guía detallada de instalación, asistente, QR, firewall y conexión de clientes:
+**[docs/GUIA_DE_USO.md · App de escritorio](docs/GUIA_DE_USO.md#3-instalar-la-app-de-escritorio)**.
+
+En el primer arranque el asistente pide **crear el hospital o centro de salud** y la **cuenta de
+administrador** (nombre de usuario y contraseña; el email es opcional) — solo si la BD no existe. El
+centro creado se usa como cabecera de la aplicación (barra lateral y PDF). En modo servidor, el asistente
+muestra la URL local, la URL de red, un **QR de conexión** y un botón para **añadir la regla de firewall**
+(UAC solo en ese paso). El resto de clientes puede usar la app o cualquier navegador de la LAN.
+
+- **Bandeja del sistema**: abrir la app, reiniciar el servidor, copiar la URL, autostart con Windows,
+  abrir la carpeta de datos/logs y salir (cerrar la ventana no detiene el servidor).
+- **Cierre ordenado**: el proceso principal pide `shutdown` por IPC al sidecar para cerrar Fastify y
+  SQLite/WAL (Windows no tiene `SIGTERM` real).
+- **Cámara/PWA en la LAN**: Electron marca el origen `http://IP` como seguro
+  (`unsafely-treat-insecure-origin-as-secure`); si añades un servidor nuevo, la app se reinicia una vez
+  para aplicar el cambio.
+- **Datos**: `%APPDATA%\Biomed CMMS\data` (BD, adjuntos, backups) y `...\logs`.
+- **Actualización**: si existe el perfil antiguo `%APPDATA%\@biomed\desktop`, en el primer arranque se
+  copian `config.json`, `data` y `logs` al perfil nuevo (el original se conserva).
+- **Requisitos**: Node **22** (`better-sqlite3` está compilado para su ABI; el sidecar usa ese runtime).
+  El build falla con un mensaje claro si se usa otra versión.
+
+```bash
+npm run desktop         # compila main+recursos y abre el asistente
+npm run desktop:smoke   # centro/admin + sidecar + salud + SPA + login + QR + cliente + offline (perfil temporal)
+npm run desktop:dist    # instalador NSIS en apps/desktop/release (x64, por usuario)
+```
+
+`desktop:dist` compila la web, el API (`resources/api/server.mjs`), el alta de administrador
+(`admin.mjs`), copia los módulos nativos y `node.exe`, y genera `BiomedCMMS-Setup-<versión>.exe`.
 
 ## PWA / modo offline
 
@@ -81,13 +134,13 @@ La web es **instalable** (manifest + iconos) y funciona **offline en modo lectur
 ## Verificación (tests)
 
 ```bash
-npm test               # suite vitest del API: 89 tests (BD aislada en /tmp, sin tocar la real)
-npm run typecheck      # typecheck API + Web
+npm test               # suite vitest del API: 90 tests (BD aislada en /tmp, sin tocar la real)
+npm run typecheck      # typecheck API + Web + Desktop
 ```
 
 Cubre cinco suites:
 
-- **Smoke (23):** health, login (éxito/fallo/rate-limit 10/min → 429), acceso protegido,
+- **Smoke (24):** health, login por usuario y por email (éxito/fallo/rate-limit 10/min → 429), acceso protegido,
   bucle **IEC 62353 → NC automática + equipo averiado**, cierre de NC con eficacia
   (ISO 9001), cambio y reset de contraseña (con **revocación de tokens**),
   subida de adjuntos (rechazo de `.html`, magic bytes, descarga forzada),
@@ -113,7 +166,8 @@ Cubre cinco suites:
   stock + webhook `po.received`), exportación contable CSV/JSON de la API pública
   aislada por el centro de la clave, y contrato enlazado a proveedor.
 
-CI en GitHub Actions: job **API** (typecheck + tests) y job **Web** (typecheck + build SPA).
+CI en GitHub Actions: job **API** (typecheck + tests), job **Web** (typecheck + build SPA) y job
+**Desktop** (typecheck + build de recursos + smoke, en runner Windows).
 
 ## Copias de seguridad
 

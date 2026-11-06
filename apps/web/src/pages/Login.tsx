@@ -10,7 +10,7 @@ export default function Login() {
   // Las credenciales demo solo se rellenan en desarrollo; en producción el
   // formulario arranca vacío (no se publicita admin/admin123).
   const isDemo = import.meta.env.DEV;
-  const [email, setEmail] = useState(isDemo ? "admin@demo.local" : "");
+  const [username, setUsername] = useState(isDemo ? "admin" : "");
   const [password, setPassword] = useState(isDemo ? "admin123" : "");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -20,7 +20,7 @@ export default function Login() {
     setError(null);
     setLoading(true);
     try {
-      await login(email, password);
+      await login(username, password);
       nav("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error de conexión");
@@ -40,8 +40,8 @@ export default function Login() {
           <p className="text-sm text-slate-500">Gestión de equipos electromédicos</p>
         </div>
         <form onSubmit={onSubmit} className="space-y-4">
-          <Field label="Email" required>
-            <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+          <Field label="Usuario" required>
+            <input className={inputCls} type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} />
           </Field>
           <Field label="Contraseña" required>
             <input className={inputCls} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
@@ -53,7 +53,7 @@ export default function Login() {
         </form>
         {isDemo && (
           <p className="mt-4 text-center text-xs text-slate-400">
-            Demo: admin@demo.local / admin123 · tecnico@demo.local / tecnico123
+            Demo: admin / admin123 · tecnico / tecnico123
           </p>
         )}
       </div>

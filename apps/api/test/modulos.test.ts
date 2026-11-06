@@ -20,7 +20,7 @@ import bcrypt from "bcryptjs";
 import type { FastifyInstance } from "fastify";
 
 import { buildApp } from "../src/app.ts";
-import { db } from "../src/db/client.ts";
+import { db, sqlite } from "../src/db/client.ts";
 import { users, pushSubscriptions } from "../src/db/schema.ts";
 import { eq } from "drizzle-orm";
 import { verifyBackup } from "../src/lib/backup.ts";
@@ -37,7 +37,7 @@ const h = (extra?: string) => ({ authorization: `Bearer ${token}`, "X-Centro": "
 beforeAll(async () => {
   const hash = await bcrypt.hash("admin123", 4);
   db.insert(users)
-    .values({ name: "Admin Mod", email: "mod@test.local", passwordHash: hash, role: "admin", active: true, superadmin: true, centerId: 1, createdAt: new Date().toISOString() })
+    .values({ name: "Admin Mod", username: "mod", email: "mod@test.local", passwordHash: hash, role: "admin", active: true, superadmin: true, centerId: 1, createdAt: new Date().toISOString() })
     .run();
   app = await buildApp();
   const login = await app.inject({ method: "POST", url: "/api/auth/login", remoteAddress: ip(1), payload: { email: "mod@test.local", password: "admin123" } });
@@ -46,6 +46,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (app) await app.close();
+  // Windows no libera el fichero SQLite hasta cerrar la conexión.
+  try {
+    sqlite.close();
+  } catch {
+    /* ya cerrada */
+  }
   fs.rmSync(process.env.BIOMED_DATA_DIR!, { recursive: true, force: true });
 });
 

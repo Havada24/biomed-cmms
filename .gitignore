@@ -30,3 +30,9 @@ Thumbs.db
 
 # Adjuntos / certificados generados en runtime
 apps/api/data/uploads/
+
+# App de escritorio (artefactos generados)
+apps/desktop/resources/
+apps/desktop/dist/
+apps/desktop/release/
+apps/desktop/renderer/icon.png

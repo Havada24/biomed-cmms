@@ -9,9 +9,19 @@ export const zDateString = z.string().refine((s) => !Number.isNaN(Date.parse(s))
 export const USER_ROLES = ["admin", "tecnico", "enfermeria"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+/** Nombre de usuario para el acceso (minúsculas, sin espacios). */
+export const usernameSchema = z
+  .string()
+  .trim()
+  .min(3, "El usuario debe tener al menos 3 caracteres")
+  .max(32, "El usuario no puede superar 32 caracteres")
+  .regex(/^[a-zA-Z0-9._-]+$/, "El usuario solo admite letras, números, puntos, guiones y guion bajo")
+  .transform((v) => v.toLowerCase());
+
 export const userSchema = z.object({
   id: z.number().int(),
   name: z.string(),
+  username: z.string(),
   email: z.string().email(),
   role: z.enum(USER_ROLES),
   active: z.boolean(),
@@ -37,10 +47,21 @@ export const centerInputSchema = z.object({
 });
 export type CenterInput = z.infer<typeof centerInputSchema>;
 
-export const loginRequestSchema = z.object({
-  email: z.string().email().max(255),
-  password: z.string().min(6).max(128),
-});
+/**
+ * Acceso: el identificador habitual es `username`. Se acepta `email` como
+ * alias para no romper clientes/integraciones anteriores; el API resuelve
+ * cualquiera de los dos contra la cuenta.
+ */
+export const loginRequestSchema = z
+  .object({
+    username: z.string().trim().min(1).max(255).optional(),
+    email: z.string().email().max(255).optional(),
+    password: z.string().min(1).max(128),
+  })
+  .refine((v) => Boolean(v.username || v.email), {
+    message: "Introduce tu usuario",
+    path: ["username"],
+  });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
 // ── Inventario ────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ import { audit } from "../lib/audit.ts";
 const toPublic = (u: {
   id: number;
   name: string;
+  username: string;
   email: string;
   role: string;
   active: boolean;
@@ -21,6 +22,7 @@ const toPublic = (u: {
 }) => ({
   id: u.id,
   name: u.name,
+  username: u.username,
   email: u.email,
   role: u.role as UserRole,
   active: u.active,
@@ -113,7 +115,7 @@ export async function userRoutes(app: FastifyInstance) {
     if (!existing) return reply.code(404).send({ error: "Usuario no encontrado" });
     if (!req.isSuperadmin && existing.centerId !== req.centerId) return reply.code(404).send({ error: "Usuario no encontrado" });
     db.update(users).set({ passwordHash: await bcrypt.hash(body.data.newPassword, 10), tokenVersion: sql`${users.tokenVersion} + 1` }).where(eq(users.id, id)).run();
-    audit(req.authUser!.name, "password_reseteada", "user", id, { target: existing.email });
+    audit(req.authUser!.name, "password_reseteada", "user", id, { target: existing.username });
     return { ok: true };
   });
 }

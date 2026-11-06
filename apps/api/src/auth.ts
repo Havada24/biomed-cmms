@@ -8,6 +8,7 @@ import type { UserRole } from "@biomed/shared";
 export interface AuthUser {
   id: number;
   name: string;
+  username: string;
   email: string;
   role: UserRole;
   /** Centro al que pertenece el usuario (null cuando no aplica aún). */
@@ -78,7 +79,7 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
     }
   }
 
-  req.authUser = { id: row.id, name: row.name, email: row.email, role: row.role as UserRole, centerId, superadmin };
+  req.authUser = { id: row.id, name: row.name, username: row.username, email: row.email, role: row.role as UserRole, centerId, superadmin };
   req.centerId = centerId;
   req.isSuperadmin = superadmin;
 }

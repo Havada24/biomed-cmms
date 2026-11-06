@@ -616,6 +616,35 @@ WHERE center_id = 1;`);
       console.log(`   + ${idx.length} índices para share, contratos y detalle de equipo`);
     },
   },
+  {
+    version: "0011",
+    name: "login_por_usuario",
+    up: () => {
+      // Login con usuario en lugar de email. El email se conserva como dato de
+      // contacto. A las cuentas históricas se les deriva un usuario del correo
+      // (parte local), desduplicando con sufijos numéricos.
+      addColumnIfMissing("users", "username", "username TEXT NOT NULL DEFAULT ''");
+      const rows = sqlite.prepare("SELECT id, email FROM users ORDER BY id").all() as Array<{ id: number; email: string }>;
+      const used = new Set<string>();
+      const update = sqlite.prepare("UPDATE users SET username = ? WHERE id = ?");
+      const base = (email: string, id: number) => {
+        const local = (email.split("@")[0] ?? "").toLowerCase().replace(/[^a-z0-9._-]/g, "");
+        return local.length >= 3 ? local.slice(0, 32) : `usuario${id}`;
+      };
+      for (const row of rows) {
+        const root = base(row.email, row.id);
+        let candidate = root;
+        let n = 1;
+        while (used.has(candidate)) candidate = `${root.slice(0, 29)}${++n}`;
+        used.add(candidate);
+        update.run(candidate, row.id);
+      }
+      // Índice único parcial: las cuentas antiguas no pueden quedar sin usuario,
+      // pero un valor vacío no bloquea inserciones de herramientas externas.
+      sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users (username) WHERE username <> '';");
+      if (rows.length > 0) console.log(`   + usuarios con login por nombre (${rows.length} migrados)`);
+    },
+  },
 ];
 
 /** Journal: registra qué versiones ya están aplicadas en esta BD. */

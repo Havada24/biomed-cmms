@@ -1,0 +1,37 @@
+appId: local.biomed.cmms
+productName: Biomed CMMS
+copyright: Biomed CMMS
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - renderer/**
+  - package.json
+asar: true
+extraResources:
+  - from: resources/web
+    to: web
+  - from: resources/api
+    to: api
+  # electron-builder excluye `node_modules` de extraResources salvo que se
+  # copie como origen propio. El sidecar (node.exe) resuelve better-sqlite3
+  # desde `resources/api/node_modules`, así que va en una entrada aparte.
+  - from: resources/api/node_modules
+    to: api/node_modules
+  - from: resources/node/node.exe
+    to: node/node.exe
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: ../web/public/icons/icon-512.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Biomed CMMS
+  artifactName: BiomedCMMS-Setup-${version}.exe

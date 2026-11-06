@@ -1,10 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import bcrypt from "bcryptjs";
-import { eq, sql } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client.ts";
 import { users } from "../db/schema.ts";
-import { loginRequestSchema } from "@biomed/shared";
+import { loginRequestSchema, usernameSchema } from "@biomed/shared";
 import { now } from "../db/client.ts";
 import { requireAuth, requireRole, requireCenter } from "../auth.ts";
 import { audit } from "../lib/audit.ts";
@@ -12,7 +12,7 @@ import { audit } from "../lib/audit.ts";
 /**
  * Anti fuerza bruta en dos capas:
  *  1) rate-limit de Fastify: 10 intentos/min por IP (config de la ruta);
- *  2) este contador en memoria por email y por email+IP, que frena ataques
+ *  2) este contador en memoria por usuario y por usuario+IP, que frena ataques
  *     distribuidos (muchas IPs) o dirigidos a una misma cuenta aunque el
  *     atacante cambie de IP. Las claves caducan a los 60 s y se podan.
  */
@@ -45,27 +45,33 @@ export async function authRoutes(app: FastifyInstance) {
     { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
     async (req, reply) => {
     const body = loginRequestSchema.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: "Email o contraseña no válidos" });
+    if (!body.success) return reply.code(400).send({ error: "Usuario o contraseña no válidos" });
 
-    const { email, password } = body.data;
-    const emailKey = `login:email:${email.toLowerCase()}`;
-    const pairKey = `login:pair:${req.ip}|${email.toLowerCase()}`;
-    if (!hit(emailKey, MAX_PER_EMAIL) || !hit(pairKey, PAIR_MAX)) {
+    const { password } = body.data;
+    // Identificador: nombre de usuario (habitual) o email (compatibilidad).
+    const identifier = (body.data.username ?? body.data.email ?? "").trim().toLowerCase();
+    const userKey = `login:user:${identifier}`;
+    const pairKey = `login:pair:${req.ip}|${identifier}`;
+    if (!hit(userKey, MAX_PER_EMAIL) || !hit(pairKey, PAIR_MAX)) {
       return reply.code(429).send({ error: "Demasiados intentos de acceso. Espera un minuto." });
     }
 
-    const user = db.select().from(users).where(eq(users.email, email.toLowerCase())).get();
+    const user = db
+      .select()
+      .from(users)
+      .where(or(eq(users.username, identifier), eq(users.email, identifier)))
+      .get();
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       return reply.code(401).send({ error: "Credenciales incorrectas" });
     }
     if (!user.active) return reply.code(403).send({ error: "Usuario desactivado" });
 
     // Acceso correcto: se reinicia el contador de esta cuenta/par
-    clearKey(emailKey);
+    clearKey(userKey);
     clearKey(pairKey);
 
     const token = app.jwt.sign(
-      { sub: String(user.id), name: user.name, email: user.email, role: user.role, tv: user.tokenVersion },
+      { sub: String(user.id), name: user.name, username: user.username, email: user.email, role: user.role, tv: user.tokenVersion },
       { expiresIn: "12h" }
     );
     return {
@@ -73,6 +79,7 @@ export async function authRoutes(app: FastifyInstance) {
       user: {
         id: user.id,
         name: user.name,
+        username: user.username,
         email: user.email,
         role: user.role,
         active: true,
@@ -89,19 +96,23 @@ export async function authRoutes(app: FastifyInstance) {
     if (requireCenter(req, reply)) return;
     const schema = z.object({
       name: z.string().min(2).max(120),
+      username: usernameSchema,
       email: z.string().email().max(255),
       password: z.string().min(6).max(128),
       role: z.enum(["admin", "tecnico", "enfermeria"]),
     });
     const body = schema.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Datos inválidos" });
-    const { name, email, password, role } = body.data;
-    const exists = db.select().from(users).where(eq(users.email, email.toLowerCase())).get();
-    if (exists) return reply.code(409).send({ error: "El email ya existe" });
+    const { name, username, email, password, role } = body.data;
+    const existsUser = db.select().from(users).where(eq(users.username, username)).get();
+    if (existsUser) return reply.code(409).send({ error: "El nombre de usuario ya existe" });
+    const existsEmail = db.select().from(users).where(eq(users.email, email.toLowerCase())).get();
+    if (existsEmail) return reply.code(409).send({ error: "El email ya existe" });
     const row = db
       .insert(users)
       .values({
         name,
+        username,
         email: email.toLowerCase(),
         passwordHash: await bcrypt.hash(password, 10),
         role,
@@ -112,8 +123,8 @@ export async function authRoutes(app: FastifyInstance) {
       })
       .returning()
       .get();
-    audit(req.authUser!.name, "usuario_creado", "user", row.id, { email: row.email, role });
-    return { id: row.id, name: row.name, email: row.email, role: row.role, active: true, centerId: row.centerId, superadmin: false, createdAt: row.createdAt };
+    audit(req.authUser!.name, "usuario_creado", "user", row.id, { username: row.username, email: row.email, role });
+    return { id: row.id, name: row.name, username: row.username, email: row.email, role: row.role, active: true, centerId: row.centerId, superadmin: false, createdAt: row.createdAt };
   });
 
   // Cambio de contraseña por el propio usuario (sesión iniciada)
